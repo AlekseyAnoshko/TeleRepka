@@ -351,6 +351,8 @@ function updateIdleVideoVisibility() {
 }
 
 let screencastRequested = false;
+let screencastRetry = null;
+let screencastRetryUsed = false;
 
 function shouldPreviewTv() {
   return !isTvKiosk && socket.connected && !document.hidden &&
@@ -360,6 +362,11 @@ function shouldPreviewTv() {
 
 function syncScreencast() {
   const needed = shouldPreviewTv();
+  if (!needed) {
+    clearTimeout(screencastRetry);
+    screencastRetry = null;
+    screencastRetryUsed = false;
+  }
   if (needed === screencastRequested) return;
   screencastRequested = needed;
   socket.emit(needed ? 'tv-screencast-start' : 'tv-screencast-stop');
@@ -370,6 +377,7 @@ document.addEventListener('visibilitychange', updateIdleVideoVisibility);
 window.addEventListener('pagehide', () => tvIdleVideo.pause());
 window.addEventListener('pagehide', function () {
   if (screencastRequested && socket.connected) socket.emit('tv-screencast-stop');
+  clearTimeout(screencastRetry);
   screencastRequested = false;
 });
 
@@ -415,11 +423,19 @@ if (!isTvKiosk) {
 
   socket.on('disconnect', function () {
     screencastRequested = false;
+    syncScreencast();
   });
 
   socket.on('tv-screencast-status', function (data) {
-    if (!data || !data.ok) {
-      screencastRequested = false;
+    if (data && data.ok) {
+      screencastRetryUsed = false;
+    } else {
+      if (!screencastRetryUsed && shouldPreviewTv()) {
+        screencastRetryUsed = true;
+        screencastRetry = setTimeout(() => {
+          if (screencastRequested && shouldPreviewTv()) socket.emit('tv-screencast-start');
+        }, 1500);
+      }
       tvPlaceholder.textContent = 'Не удалось подключиться к экрану ТВ.';
       tvPlaceholder.style.display = 'flex';
     }
