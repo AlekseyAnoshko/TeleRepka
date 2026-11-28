@@ -258,10 +258,10 @@ def read_mhz19b() -> Optional[int]:
             parity=serial.PARITY_NONE,
             stopbits=serial.STOPBITS_ONE,
             timeout=MHZ19_TIMEOUT_SECONDS,
+            write_timeout=MHZ19_TIMEOUT_SECONDS,
         ) as port:
             port.reset_input_buffer()
             port.write(MHZ19_COMMAND_READ_CO2)
-            port.flush()
 
             response = port.read(MHZ19_RESPONSE_SIZE)
 

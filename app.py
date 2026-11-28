@@ -58,6 +58,7 @@ from flask import Flask, Response, abort, render_template, request, send_file, j
 from flask_socketio import SocketIO, emit, join_room, leave_room
 
 import sensors
+from sensor_cache import FIELDS, read_snapshot
 import photoframes
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -203,11 +204,16 @@ def slideshow():
     return send_file(next_file)
 
 
+_cached_sensors = dict.fromkeys(field for fields in FIELDS.values() for field in fields)
+_use_sensor_workers = os.getenv("TELEREPKA_SENSOR_WORKERS") == "1"
+
+
 def sensor_loop():
+    global _cached_sensors
     while True:
         try:
-            data = sensors.read_all()
-            socketio.emit("sensor_data", data)
+            _cached_sensors = read_snapshot() if _use_sensor_workers else sensors.read_all()
+            socketio.emit("sensor_data", _cached_sensors)
         except Exception as exc:  # noqa: BLE001
             socketio.emit("sensor_error", {"message": str(exc)})
         socketio.sleep(config["sensor_poll_interval_sec"])
@@ -222,7 +228,7 @@ def photoframe_loop():
 
 @socketio.on("connect")
 def on_connect():
-    emit("sensor_data", sensors.read_all())
+    emit("sensor_data", _cached_sensors)
     # Отправляем новому клиенту последнее известное состояние ТВ сразу же,
     # а не ждём следующего изменения URL — иначе клиент, подключившийся
     # после того, как URL ТВ стабилизировался, никогда не узнает текущее

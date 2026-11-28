@@ -1,0 +1,23 @@
+[Unit]
+Description=TeleRepka sensor (%i)
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=notify
+User=aaf
+SupplementaryGroups=i2c dialout
+WorkingDirectory=/home/aaf/git/TeleRepka
+ExecStart=/home/aaf/git/TeleRepka/.venv/bin/python -B sensor_worker.py %i
+RuntimeDirectory=telerepka-sensors
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=10s
+WatchdogSec=90s
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/telerepka-sensors
+
+[Install]
+WantedBy=multi-user.target
