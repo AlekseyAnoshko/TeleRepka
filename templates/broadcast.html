@@ -77,6 +77,9 @@ function setStatus(text, cls) {
 }
 
 let tvReady = false;
+let broadcastGeneration = 0;
+let disconnectTimer;
+let pendingIce = [];
 
 function setTvStatus(ready) {
   tvReady = ready;
@@ -93,6 +96,7 @@ socket.on("connect", () => {
 });
 
 socket.on("disconnect", () => {
+  stopBroadcast();
   setTvStatus(false);
 });
 
@@ -105,51 +109,78 @@ async function startBroadcast(getStream) {
     setStatus("Телевизор пока не подключён. Повторите через несколько секунд.", "error");
     return;
   }
+  const generation = ++broadcastGeneration;
   const name = nameInput.value.trim() || "Сотрудник";
-  try {
-    localStream = await getStream();
-  } catch (err) {
-    setStatus("Ошибка доступа: " + err.message, "error");
-    return;
-  }
-
-  preview.srcObject = localStream;
-
-  pc = new RTCPeerConnection(ICE_SERVERS);
-  localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
-
-  pc.onicecandidate = (event) => {
-    if (event.candidate) {
-      socket.emit("ice-candidate", { target_sid: "tv", candidate: event.candidate });
-    }
-  };
-  pc.onconnectionstatechange = () => {
-    if (pc.connectionState === "connected") setStatus("Идёт трансляция на ТВ", "live");
-    if (["disconnected", "failed", "closed"].includes(pc.connectionState)) {
-      setStatus("Соединение прервано", "error");
-    }
-  };
-
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  socket.emit("broadcaster-offer", { name, sdp: offer });
-
-  btnScreen.disabled = true;
-  btnCamera.disabled = true;
+  btnScreen.disabled = btnCamera.disabled = true;
   btnStop.disabled = false;
-  setStatus("Подключение к ТВ…");
+  try {
+    const stream = await getStream();
+    if (generation !== broadcastGeneration) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    localStream = stream;
+    preview.srcObject = stream;
+    const connection = pc = new RTCPeerConnection(ICE_SERVERS);
+    let offerSent = false;
+    const outgoingIce = [];
+    stream.getTracks().forEach(track => {
+      connection.addTrack(track, stream);
+      if (track.kind === "video") track.onended = () => {
+        if (pc === connection) stopBroadcast();
+      };
+    });
+
+    const sendCandidate = candidate => socket.emit("ice-candidate", { target_sid: "tv", candidate });
+    connection.onicecandidate = ({ candidate }) => {
+      if (!candidate || pc !== connection) return;
+      if (offerSent) sendCandidate(candidate);
+      else if (outgoingIce.length < 64) outgoingIce.push(candidate);
+    };
+    connection.onconnectionstatechange = () => {
+      if (pc !== connection) return;
+      clearTimeout(disconnectTimer);
+      const fail = () => {
+        if (pc !== connection) return;
+        stopBroadcast();
+        setStatus("Соединение прервано", "error");
+      };
+      if (connection.connectionState === "connected") setStatus("Идёт трансляция на ТВ", "live");
+      if (connection.connectionState === "disconnected") disconnectTimer = setTimeout(fail, 8000);
+      if (["failed", "closed"].includes(connection.connectionState)) fail();
+    };
+
+    const offer = await connection.createOffer();
+    await connection.setLocalDescription(offer);
+    if (pc !== connection) return;
+    socket.emit("broadcaster-offer", { name, sdp: offer });
+    offerSent = true;
+    outgoingIce.splice(0).forEach(sendCandidate);
+    setStatus("Подключение к ТВ…");
+  } catch (err) {
+    if (generation !== broadcastGeneration) return;
+    stopBroadcast();
+    setStatus("Ошибка трансляции: " + err.message, "error");
+  }
 }
 
 function stopBroadcast() {
-  if (pc) { pc.close(); pc = null; }
+  ++broadcastGeneration;
+  clearTimeout(disconnectTimer);
+  pendingIce = [];
+  const connection = pc;
+  pc = null;
+  if (connection) {
+    connection.onconnectionstatechange = connection.onicecandidate = null;
+    connection.close();
+  }
   if (localStream) {
-    localStream.getTracks().forEach((t) => t.stop());
+    localStream.getTracks().forEach(track => { track.onended = null; track.stop(); });
     localStream = null;
   }
   preview.srcObject = null;
-  socket.emit("broadcaster-stop");
-  btnScreen.disabled = false;
-  btnCamera.disabled = false;
+  if (connection && socket.connected) socket.emit("broadcaster-stop");
+  btnScreen.disabled = btnCamera.disabled = false;
   btnStop.disabled = true;
   setStatus("Не подключено");
 }
@@ -164,21 +195,33 @@ btnCamera.addEventListener("click", () => {
 
 btnStop.addEventListener("click", stopBroadcast);
 
-// Комната "tv" ответит на наш offer через socket.on("tv-answer")
-socket.on("tv-answer", async ({ sdp }) => {
-  if (pc) await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-});
-
-socket.on("ice-candidate", async ({ candidate }) => {
-  if (pc && candidate) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); }
-    catch (e) { console.warn("ICE add error", e); }
+// Комната "tv" ответит на наш offer через socket.on("tv-answer", async ({ sdp }) => {
+  const connection = pc;
+  if (!connection || connection.signalingState !== "have-local-offer") return;
+  try {
+    await connection.setRemoteDescription(sdp);
+    if (pc !== connection) return;
+    for (const candidate of pendingIce.splice(0)) {
+      await connection.addIceCandidate(candidate).catch(err => console.warn("ICE add error", err));
+    }
+  } catch (error) {
+    if (pc === connection) {
+      stopBroadcast();
+      setStatus("Ошибка согласования трансляции", "error");
+    }
   }
 });
 
-window.addEventListener("beforeunload", () => {
-  if (pc) socket.emit("broadcaster-stop");
+socket.on("ice-candidate", ({ candidate }) => {
+  if (!pc || !candidate) return;
+  if (!pc.remoteDescription) {
+    if (pendingIce.length < 64) pendingIce.push(candidate);
+    return;
+  }
+  pc.addIceCandidate(candidate).catch(err => console.warn("ICE add error", err));
 });
+
+window.addEventListener("pagehide", stopBroadcast);
 </script>
 </body>
 </html>

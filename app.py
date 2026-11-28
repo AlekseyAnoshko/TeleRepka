@@ -85,6 +85,7 @@ app.config["SECRET_KEY"] = os.environ.get("LAB_HUB_SECRET", "change-me")
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet")
 
 tv_clients: set[str] = set()
+broadcasters: set[str] = set()
 tv_screencast_viewers: set[str] = set()
 
 ALLOWED_MEDIA_PREFIXES = (
@@ -264,6 +265,8 @@ def tv_ready_check():
 
 @socketio.on("disconnect")
 def on_disconnect():
+    if request.sid in broadcasters:
+        broadcaster_stop()
     if request.sid in tv_clients:
         tv_clients.discard(request.sid)
         socketio.emit("tv-status", {"ready": bool(tv_clients)})
@@ -275,6 +278,7 @@ def on_disconnect():
 
 @socketio.on("broadcaster-offer")
 def broadcaster_offer(data):
+    broadcasters.add(request.sid)
     emit(
         "broadcaster-offer",
         {"sid": request.sid, "name": data["name"], "sdp": data["sdp"]},
@@ -298,6 +302,7 @@ def ice_candidate(data):
 
 @socketio.on("broadcaster-stop")
 def broadcaster_stop():
+    broadcasters.discard(request.sid)
     emit("broadcaster-stop", {"sid": request.sid}, room="tv")
 
 
