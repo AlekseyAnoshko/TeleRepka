@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule TeleRepka component health checks
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -96,6 +96,11 @@ ALLOWED_MEDIA_PREFIXES = (
 )
 
 
+@app.route("/healthz")
+def healthz():
+    return Response("ok\n", mimetype="text/plain", headers={"Cache-Control": "no-store"})
+
+
 @app.route("/")
 def index():
     """Главная страница — показывается на телевизоре лаборатории (kiosk-режим)."""

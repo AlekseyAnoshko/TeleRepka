@@ -1,0 +1,11 @@
+[Unit]
+Description=TeleRepka Chromium in the GDM X session
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/telerepka/kiosk-session --browser-once
+Restart=always
+RestartSec=3s
+TimeoutStopSec=10s

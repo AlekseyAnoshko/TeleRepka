@@ -1,11 +1,27 @@
 #!/bin/bash
-LOG="$HOME/telerepka-session.log"
-exec >>"$LOG" 2>&1
-echo "=== $(date) session start, DISPLAY=$DISPLAY ==="
+if [[ "${1:-}" != --browser-once ]]; then
+    LOG="$HOME/telerepka-session.log"
+    exec >>"$LOG" 2>&1
+    echo "=== $(date) session start, DISPLAY=$DISPLAY ==="
 
-command -v xset >/dev/null && { xset s off; xset s noblank; xset -dpms; }
+    command -v xset >/dev/null && {
+        timeout 3 xset s off
+        timeout 3 xset s noblank
+        timeout 3 xset -dpms
+    }
 
-for i in $(seq 1 60); do
+    if systemctl --user cat telerepka-chromium.service >/dev/null 2>&1; then
+        export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+        systemctl --user import-environment DISPLAY XAUTHORITY || exit
+        trap 'systemctl --user stop telerepka-chromium.service' EXIT
+        trap 'exit 0' TERM INT HUP
+        systemctl --user start telerepka-chromium.service || exit
+        # GDM owns this process and ends it with the X session.
+        while true; do sleep 10 & wait "$!"; done
+    fi
+fi
+
+for i in $(seq 1 30); do
     curl --connect-timeout 1 --max-time 2 -fs -o /dev/null http://127.0.0.1:5000/ && break
     sleep 1
 done
@@ -26,6 +42,7 @@ get_resolution() {
     printf '%s\n' "$resolution"
 }
 
+chromium=()
 GPU_ARGS=(--use-gl=angle --use-angle=gles-egl)
 case "${TELEREPKA_GPU_PROFILE:-normal}" in
     legacy) GPU_ARGS+=(--ignore-gpu-blocklist --enable-gpu-rasterization) ;;
@@ -35,7 +52,7 @@ case "${TELEREPKA_GPU_PROFILE:-normal}" in
     *) echo "Unknown TELEREPKA_GPU_PROFILE"; exit 2 ;;
 esac
 
-while true; do
+run_chromium() {
     RES=$(get_resolution)
     W=${RES%%x*}; H=${RES#*x}; H=${H%%[!0-9]*}
     SIZE_ARGS=()
@@ -44,7 +61,12 @@ while true; do
     fi
     echo "--- start chromium $(date), resolution=${RES:-unknown}, gpu_profile=${TELEREPKA_GPU_PROFILE:-normal} ---"
 
-    /snap/bin/chromium \
+    if [[ "${1:-}" == --browser-once ]]; then
+        chromium=(exec /snap/bin/chromium)
+    else
+        chromium=(/snap/bin/chromium)
+    fi
+    "${chromium[@]}" \
         --kiosk \
         --start-fullscreen \
         --force-device-scale-factor=1 \
@@ -60,6 +82,14 @@ while true; do
         --remote-debugging-port=9222 \
         --remote-allow-origins=http://127.0.0.1:9222 \
         'http://localhost:5000/?kiosk=1'
-    echo "chromium exited with code $?"
-    sleep 3
-done
+}
+
+if [[ "${1:-}" == --browser-once ]]; then
+    run_chromium "$1"
+else
+    while true; do
+        run_chromium
+        echo "chromium exited with code $?"
+        sleep 3
+    done
+fi

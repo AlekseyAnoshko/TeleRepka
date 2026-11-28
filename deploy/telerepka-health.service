@@ -1,0 +1,11 @@
+[Unit]
+Description=TeleRepka component health and telemetry
+
+[Service]
+Type=oneshot
+RuntimeDirectory=telerepka-health
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+EnvironmentFile=-/etc/default/telerepka-health
+ExecStart=/home/aaf/git/TeleRepka/.venv/bin/python -B /home/aaf/git/TeleRepka/deploy/telerepka-health.py
+TimeoutStartSec=35s
