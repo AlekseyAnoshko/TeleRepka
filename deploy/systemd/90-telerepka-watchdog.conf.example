@@ -1,0 +1,6 @@
+# Example only. Do not install until the maintenance procedure is approved.
+[Manager]
+RuntimeWatchdogSec=0
+RebootWatchdogSec=0
+KExecWatchdogSec=0
+# Candidate runtime timeout after verification on a control board: 16s.
