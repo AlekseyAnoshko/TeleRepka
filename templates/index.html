@@ -203,7 +203,7 @@ body.broadcast-active #video-grid {
 </div>
 <div class="stage-view active" id="view-control">
 <div id="tv-screen-wrap">
-<video id="tv-idle-video" src="/static/video_lns.mp4" autoplay loop muted playsinline></video>
+<video id="tv-idle-video" src="/static/video_lns.mp4" loop muted playsinline></video>
 <img id="tv-screen" tabindex="0">
 <div id="tv-screen-placeholder"><div class="hint" style="font-size:14px">Подключение к экрану ТВ...</div></div>
 </div>
@@ -292,6 +292,7 @@ document.querySelectorAll('.stage-tab').forEach(function (tab) {
     document.querySelectorAll('.stage-view').forEach(function (v) { v.classList.remove('active'); });
     tab.classList.add('active');
     document.getElementById('view-' + tab.dataset.tab).classList.add('active');
+    updateIdleVideoVisibility();
   });
 });
 
@@ -340,10 +341,13 @@ const peers = Object.create(null);
 let tvScheduleMode = false;
 
 function updateIdleVideoVisibility() {
-  const showIdle = isDashboardOnTv && Object.keys(peers).length === 0;
+  const showIdle = isDashboardOnTv && !document.hidden &&
+    document.getElementById('view-control').classList.contains('active') &&
+    Object.keys(peers).length === 0;
   tvIdleVideo.style.display = showIdle ? 'block' : 'none';
   tvScreen.style.display = showIdle ? 'none' : (tvScreen.dataset.hasFrame === '1' ? 'block' : 'none');
   if (showIdle) tvIdleVideo.play().catch(function () {});
+  else tvIdleVideo.pause();
 }
 
 let screencastRequested = false;
@@ -362,6 +366,8 @@ function syncScreencast() {
 }
 
 document.addEventListener('visibilitychange', syncScreencast);
+document.addEventListener('visibilitychange', updateIdleVideoVisibility);
+window.addEventListener('pagehide', () => tvIdleVideo.pause());
 window.addEventListener('pagehide', function () {
   if (screencastRequested && socket.connected) socket.emit('tv-screencast-stop');
   screencastRequested = false;
@@ -528,6 +534,7 @@ function setActiveStageView(tabName) {
   document.querySelectorAll('.stage-view').forEach(function (v) {
     v.classList.toggle('active', v.id === 'view-' + tabName);
   });
+  updateIdleVideoVisibility();
 }
 
 function updateGridLayout() {
