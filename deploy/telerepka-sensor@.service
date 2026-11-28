@@ -15,6 +15,7 @@ Restart=on-failure
 RestartSec=10s
 WatchdogSec=90s
 TimeoutStopSec=5s
+WatchdogSignal=SIGKILL
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/run/telerepka-sensors
