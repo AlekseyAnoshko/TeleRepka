@@ -30,7 +30,10 @@ def kernel_sample(state):
         result = subprocess.run([
             "journalctl", "-k", "-b", "-n", "16", "--no-pager", "-o", "json",
             "-g", r"INSTR_INVALID_PC|js fault|GPU.*(fault|hang|reset|timeout)|EVENT=(plugin|plugout)",
-        ], capture_output=True, text=True, timeout=3, check=True)
+        ], capture_output=True, text=True, timeout=3)
+        if result.returncode == 1 and not result.stdout and not result.stderr:
+            return {"gpu": 0, "hdmi": 0}
+        result.check_returncode()
         latest = state.get("kernel_latest", 0)
         newest = latest
         counts = {"gpu": 0, "hdmi": 0}
@@ -48,7 +51,7 @@ def kernel_sample(state):
 
 
 def process_sample(pid):
-    if not pid:
+    if not pid or pid == "0":
         return {}
     status = read(f"/proc/{pid}/status")
     rss = re.search(r"^VmRSS:\s+(\d+)", status, re.M)

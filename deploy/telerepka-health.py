@@ -32,9 +32,10 @@ def command(*args):
 
 
 def user_command(*args):
-    uid = pwd.getpwnam(OWNER).pw_uid
-    return command("runuser", "-u", OWNER, "--", "env",
-                   f"XDG_RUNTIME_DIR=/run/user/{uid}", *args)
+    user = pwd.getpwnam(OWNER)
+    return command("setpriv", f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}",
+                   "--init-groups", "env", f"HOME={user.pw_dir}", f"USER={OWNER}",
+                   f"XDG_RUNTIME_DIR=/run/user/{user.pw_uid}", *args)
 
 
 def get(path, port):
