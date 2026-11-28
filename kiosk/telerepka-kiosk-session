@@ -42,7 +42,6 @@ get_resolution() {
     printf '%s\n' "$resolution"
 }
 
-chromium=()
 GPU_ARGS=(--use-gl=angle --use-angle=gles-egl)
 case "${TELEREPKA_GPU_PROFILE:-normal}" in
     legacy) GPU_ARGS+=(--ignore-gpu-blocklist --enable-gpu-rasterization) ;;

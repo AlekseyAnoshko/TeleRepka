@@ -4,11 +4,10 @@ import json
 import os
 import pwd
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
-
-import websocket
 
 from telerepka_telemetry import BOOT_ID, emit, heartbeat, process_sample, read
 
@@ -27,7 +26,7 @@ RECOVERY_UNITS = {
 
 def command(*args):
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=3, check=True).stdout
+        return subprocess.run(args, capture_output=True, text=True, timeout=8 if "--browser-probe" in args else 3, check=True).stdout
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -50,7 +49,9 @@ def probe_flask():
         return False
 
 
-def probe_browser():
+def probe_browser_locally():
+    import websocket
+
     ws = None
     try:
         browser = json.loads(get("/json/version", 9222))
@@ -70,6 +71,17 @@ def probe_browser():
     finally:
         if ws is not None:
             ws.shutdown()
+
+
+def probe_browser():
+    output = user_command("/home/aaf/git/TeleRepka/.venv/bin/python", "-B",
+                          __file__, "--browser-probe")
+    if output is None:
+        return False, None
+    try:
+        return tuple(json.loads(output))
+    except (ValueError, TypeError):
+        return False, None
 
 
 def probe_xorg():
@@ -154,4 +166,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--browser-probe"]:
+        print(json.dumps(probe_browser_locally()))
+    else:
+        main()

@@ -7,5 +7,5 @@ RuntimeDirectory=telerepka-health
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 EnvironmentFile=-/etc/default/telerepka-health
-ExecStart=/home/aaf/git/TeleRepka/.venv/bin/python -B /home/aaf/git/TeleRepka/deploy/telerepka-health.py
+ExecStart=/usr/bin/python3 -B /usr/local/lib/telerepka/telerepka-health.py
 TimeoutStartSec=35s
