@@ -270,7 +270,7 @@ def on_disconnect():
 
     if request.sid in tv_screencast_viewers:
         tv_screencast_viewers.discard(request.sid)
-        _screencast.remove_viewer()
+        _screencast.remove_viewer(request.sid)
 
 
 @socketio.on("broadcaster-offer")
@@ -348,16 +348,40 @@ def _cdp_tab_ws_url():
     return pages[0].get("webSocketDebuggerUrl")
 
 
+def _cdp_reply(ws, message_id, timeout):
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        ws.settimeout(remaining)
+        raw = ws.recv()
+        if not raw:
+            break
+        response = json.loads(raw)
+        if response.get("id") == message_id:
+            return "error" not in response
+    return False
+
+
+def _cdp_close(ws):
+    if ws is not None:
+        try:
+            ws.close(timeout=1)
+        except Exception:
+            pass
+        finally:
+            ws.shutdown()
+
+
 def _cdp_send(ws_url: str, method: str, params: dict) -> bool:
+    ws = None
     try:
         import websocket
         ws = websocket.create_connection(ws_url, timeout=3)
         ws.send(json.dumps({"id": 1, "method": method, "params": params}))
-        ws.recv()
-        ws.close()
-        return True
+        return _cdp_reply(ws, 1, 3)
     except Exception:
         return False
+    finally:
+        _cdp_close(ws)
 
 
 def _cdp_navigate(url: str) -> bool:
@@ -446,110 +470,113 @@ def tv_media_control():
 class ScreencastSession:
     def __init__(self):
         self._ws = None
-        self._lock = threading.Lock()
-        self._running = False
-        self._msg_id = 1000
-        self._viewers = 0
+        self._lifecycle = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._msg_id = itertools.count(1000)
+        self._viewers = set()
+        self._http_viewers = 0
 
-    def _next_id(self) -> int:
-        self._msg_id += 1
-        return self._msg_id
-
-    def add_viewer(self) -> bool:
-        with self._lock:
-            self._viewers += 1
-        return self._ensure_started()
-
-    def remove_viewer(self):
-        with self._lock:
-            self._viewers = max(0, self._viewers - 1)
-            should_stop = self._viewers == 0
-        if should_stop:
-            self._stop_locked()
-
-    def _ensure_started(self) -> bool:
-        with self._lock:
-            if self._running:
-                return True
-            try:
-                import websocket
-                ws_url = _cdp_tab_ws_url()
-                if not ws_url:
-                    return False
-                ws = websocket.create_connection(ws_url, timeout=5)
-                ws.send(json.dumps({
-                    "id": self._next_id(),
-                    "method": "Page.startScreencast",
-                    "params": {
-                        "format": "jpeg", "quality": 65,
-                        "maxWidth": 1600, "maxHeight": 900, "everyNthFrame": 2,
-                    },
-                }))
-            except Exception:
+    def add_viewer(self, sid=None):
+        with self._lifecycle:
+            if not self._ensure_started():
                 return False
+            if sid is None:
+                self._http_viewers += 1
+            else:
+                self._viewers.add(sid)
+            return True
+
+    def remove_viewer(self, sid=None):
+        with self._lifecycle:
+            if sid is None:
+                self._http_viewers = max(0, self._http_viewers - 1)
+            else:
+                self._viewers.discard(sid)
+            if self._viewers or self._http_viewers or self._ws is None:
+                return
+            ws, self._ws = self._ws, None
+            try:
+                self._send(ws, "Page.stopScreencast", {})
+            except Exception:
+                pass
+            finally:
+                _cdp_close(ws)
+
+    def _send(self, ws, method, params):
+        with self._send_lock:
+            message_id = next(self._msg_id)
+            ws.send(json.dumps({"id": message_id, "method": method, "params": params}))
+            return message_id
+
+    def _ensure_started(self):
+        if self._ws is not None:
+            return True
+        ws = None
+        try:
+            import websocket
+            ws_url = _cdp_tab_ws_url()
+            if not ws_url:
+                return False
+            ws = websocket.create_connection(ws_url, timeout=3)
+            request_id = self._send(ws, "Page.startScreencast", {
+                "format": "jpeg", "quality": 65,
+                "maxWidth": 1600, "maxHeight": 900, "everyNthFrame": 2,
+            })
+            if not _cdp_reply(ws, request_id, 3):
+                return False
+            ws.settimeout(3)
             self._ws = ws
-            self._running = True
-        socketio.start_background_task(self._read_loop)
-        return True
+            socketio.start_background_task(self._read_loop, ws)
+            return True
+        except Exception:
+            if self._ws is ws:
+                self._ws = None
+            return False
+        finally:
+            if ws is not self._ws:
+                _cdp_close(ws)
 
-    def _stop_locked(self):
-        with self._lock:
-            if self._ws is not None:
-                try:
-                    self._ws.send(json.dumps({"id": self._next_id(), "method": "Page.stopScreencast"}))
-                    self._ws.close()
-                except Exception:
-                    pass
-            self._ws = None
-            self._running = False
+    def _read_loop(self, ws):
+        from websocket import WebSocketTimeoutException
 
-    def _read_loop(self):
         last_frame_sent = 0.0
-        min_frame_interval = 0.5  # At most 2 preview frames per second.
-        while True:
-            with self._lock:
-                ws = self._ws
-                running = self._running
-            if not running or ws is None:
-                break
-            try:
-                raw = ws.recv()
-            except Exception:
-                break
-            if not raw:
-                continue
-            try:
+        try:
+            while self._ws is ws:
+                try:
+                    raw = ws.recv()
+                except WebSocketTimeoutException:
+                    continue  # A static page may produce no frames.
+                if not raw or self._ws is not ws:
+                    break
                 msg = json.loads(raw)
-            except Exception:
-                continue
-            if msg.get("method") == "Page.screencastFrame":
+                if msg.get("method") != "Page.screencastFrame":
+                    continue
                 params = msg.get("params", {})
                 data = params.get("data")
                 session_id = params.get("sessionId")
                 now = time.monotonic()
-                if data and now - last_frame_sent >= min_frame_interval:
+                if session_id is not None:
+                    self._send(ws, "Page.screencastFrameAck", {"sessionId": session_id})
+                if data and now - last_frame_sent >= 0.5:
                     socketio.emit("tv_screencast_frame", {"jpeg": data}, room="tv-screencast-viewers")
                     last_frame_sent = now
-                if session_id is not None:
-                    try:
-                        ws.send(json.dumps({
-                            "id": self._next_id(),
-                            "method": "Page.screencastFrameAck",
-                            "params": {"sessionId": session_id},
-                        }))
-                    except Exception:
-                        break
-        with self._lock:
-            self._running = False
-            self._ws = None
+        except Exception as exc:
+            app.logger.warning("CDP screencast ended: %s", type(exc).__name__)
+        finally:
+            try:
+                with self._lifecycle:
+                    if self._ws is ws:
+                        self._ws = None
+                        socketio.emit("tv-screencast-status", {"ok": False}, room="tv-screencast-viewers")
+            finally:
+                _cdp_close(ws)
 
-    def send_input(self, method: str, params: dict) -> bool:
-        with self._lock:
-            ws = self._ws
+    def send_input(self, method, params):
+        ws = self._ws
         if ws is None:
             return False
         try:
-            ws.send(json.dumps({"id": self._next_id(), "method": method, "params": params}))
+            self._send(ws, method, params)
             return True
         except Exception:
             return False
@@ -562,18 +589,14 @@ _screencast = ScreencastSession()
 def tv_screencast_start():
     sid = request.sid
 
-    if sid in tv_screencast_viewers:
-        emit("tv-screencast-status", {"ok": True})
-        return
-
     tv_screencast_viewers.add(sid)
     join_room("tv-screencast-viewers")
-    ok = _screencast.add_viewer()
+    ok = _screencast.add_viewer(sid)
 
     if not ok:
         tv_screencast_viewers.discard(sid)
         leave_room("tv-screencast-viewers")
-        _screencast.remove_viewer()
+        _screencast.remove_viewer(sid)
 
     emit("tv-screencast-status", {"ok": ok})
 
@@ -590,7 +613,7 @@ def tv_screencast_stop():
     if sid in tv_screencast_viewers:
         tv_screencast_viewers.discard(sid)
         leave_room("tv-screencast-viewers")
-        _screencast.remove_viewer()
+        _screencast.remove_viewer(sid)
 
     emit("tv-screencast-status", {"ok": True})
 
