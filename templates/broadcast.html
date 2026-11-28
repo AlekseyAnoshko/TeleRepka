@@ -195,7 +195,7 @@ btnCamera.addEventListener("click", () => {
 
 btnStop.addEventListener("click", stopBroadcast);
 
-// Комната "tv" ответит на наш offer через socket.on("tv-answer", async ({ sdp }) => {
+socket.on("tv-answer", async ({ sdp }) => {
   const connection = pc;
   if (!connection || connection.signalingState !== "have-local-offer") return;
   try {

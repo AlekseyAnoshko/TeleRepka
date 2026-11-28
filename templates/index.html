@@ -428,7 +428,7 @@ if (!isTvKiosk) {
 
   socket.on('tv-screencast-status', function (data) {
     if (data && data.ok) {
-      screencastRetryUsed = false;
+      clearTimeout(screencastRetry);
     } else {
       if (!screencastRetryUsed && shouldPreviewTv()) {
         screencastRetryUsed = true;
@@ -448,6 +448,7 @@ if (!isTvKiosk) {
 
 socket.on('tv_screencast_frame', function (data) {
   if (!shouldPreviewTv() || !data || !data.jpeg) return;
+  screencastRetryUsed = false;
   tvScreen.src = 'data:image/jpeg;base64,' + data.jpeg;
   tvScreen.dataset.hasFrame = '1';
   tvPlaceholder.style.display = 'none';
