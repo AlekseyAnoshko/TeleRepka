@@ -6,7 +6,7 @@ echo "=== $(date) session start, DISPLAY=$DISPLAY ==="
 command -v xset >/dev/null && { xset s off; xset s noblank; xset -dpms; }
 
 for i in $(seq 1 60); do
-    curl -fs -o /dev/null http://127.0.0.1:5000/ && break
+    curl --connect-timeout 1 --max-time 2 -fs -o /dev/null http://127.0.0.1:5000/ && break
     sleep 1
 done
 
@@ -15,11 +15,25 @@ mkdir -p "$PROFILE"
 
 get_resolution() {
     command -v xrandr >/dev/null || return
-    local out
-    out=$(xrandr --query | awk '/ connected/{print $1; exit}')
-    [ -n "$out" ] && xrandr --output "$out" --auto
-    xrandr --query | awk '/ connected/{c=1;next} /^[^ ]/{c=0} c && /\*/{print $1; exit}'
+    local status output resolution
+    status=$(timeout 3 xrandr --current) || return
+    output=$(awk '/ connected/{print $1; exit}' <<< "$status")
+    resolution=$(awk '/ connected/{c=1;next} /^[^ ]/{c=0} c && /\*/{print $1; exit}' <<< "$status")
+    if [[ -n "$output" && -z "$resolution" ]]; then
+        timeout 3 xrandr --output "$output" --auto
+        resolution=$(timeout 3 xrandr --current | awk '/ connected/{c=1;next} /^[^ ]/{c=0} c && /\*/{print $1; exit}')
+    fi
+    printf '%s\n' "$resolution"
 }
+
+GPU_ARGS=(--use-gl=angle --use-angle=gles-egl)
+case "${TELEREPKA_GPU_PROFILE:-normal}" in
+    legacy) GPU_ARGS+=(--ignore-gpu-blocklist --enable-gpu-rasterization) ;;
+    raster) GPU_ARGS+=(--enable-gpu-rasterization) ;;
+    auto) GPU_ARGS=() ;;
+    normal) ;;
+    *) echo "Unknown TELEREPKA_GPU_PROFILE"; exit 2 ;;
+esac
 
 while true; do
     RES=$(get_resolution)
@@ -28,17 +42,14 @@ while true; do
     if [[ "$W" =~ ^[0-9]+$ && "$H" =~ ^[0-9]+$ ]]; then
         SIZE_ARGS=(--window-position=0,0 --window-size="$W,$H")
     fi
-    echo "--- start chromium $(date), resolution=${RES:-unknown} ---"
+    echo "--- start chromium $(date), resolution=${RES:-unknown}, gpu_profile=${TELEREPKA_GPU_PROFILE:-normal} ---"
 
     /snap/bin/chromium \
         --kiosk \
         --start-fullscreen \
         --force-device-scale-factor=1 \
         "${SIZE_ARGS[@]}" \
-        --use-gl=angle \
-        --use-angle=gles-egl \
-        --ignore-gpu-blocklist \
-        --enable-gpu-rasterization \
+        "${GPU_ARGS[@]}" \
         --no-first-run \
         --noerrdialogs \
         --disable-infobars \
