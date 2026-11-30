@@ -4,8 +4,9 @@ set -Eeuo pipefail
 [[ $EUID == 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 backup=/var/lib/telerepka-vpn
 [[ -f "$backup/unit-managed" ]] || { echo "No managed installation."; exit 0; }
-systemctl disable --now telerepka-vpn.service
-rm -f /etc/systemd/system/telerepka-vpn.service /usr/local/share/telerepka/proxy.pac
+systemctl disable --now telerepka-vpn-refresh.timer telerepka-vpn.service
+systemctl stop telerepka-vpn-refresh.service
+rm -f /etc/systemd/system/telerepka-vpn{.service,-refresh.service,-refresh.timer} /usr/local/share/telerepka/proxy.pac
 if [[ -f "$backup/kiosk-session.original" && -f "$backup/kiosk-session.installed.sha256" ]] &&
     sha256sum --check --status "$backup/kiosk-session.installed.sha256"; then
     install -m 0755 "$backup/kiosk-session.original" /usr/local/lib/telerepka/kiosk-session
@@ -17,7 +18,7 @@ if [[ -f "$backup/binary-managed" ]]; then
         rm -f /usr/local/bin/sing-box
     fi
 fi
-rm -f /usr/local/lib/telerepka/vpn/{generate_config.py,generate_pac.py,status.py,status.sh}
+rm -f /usr/local/lib/telerepka/vpn/{generate_config.py,generate_pac.py,status.py,status.sh,refresh.sh}
 rm -f /run/telerepka-vpn-status
 mapfile -t standard < "$backup/standard-unit"
 if [[ "${standard[0]:-}" != masked* && -L /etc/systemd/system/sing-box.service ]] &&

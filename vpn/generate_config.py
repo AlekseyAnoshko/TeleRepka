@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
 """Translate one VLESS URI without ever reporting credentials or endpoint values."""
 
+import argparse
 import base64
 import binascii
+import fcntl
 import grp
+import hashlib
 import ipaddress
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 KEY = Path("/etc/telerepka/vpn/vless.key")
 RUNTIME = Path("/run/telerepka-vpn")
 STATUS = Path("/run/telerepka-vpn-status")
 BINARY = "/usr/local/bin/sing-box"
+CACHE_DIR = Path("/var/lib/telerepka-vpn")
+CACHE = CACHE_DIR / "subscription.json"
+MAX_RESPONSE = 1024 * 1024
 FINGERPRINTS = {"chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android",
                 "random", "randomized"}
 PARAMETERS = {"type", "security", "encryption", "flow", "sni", "fp", "pbk", "sid",
@@ -119,7 +128,7 @@ def parse_vless(uri):
     if re.search(r"\s|[\x00-\x1f\x7f]|%(?![0-9a-fA-F]{2})", uri):
         reject("invalid VLESS URI encoding")
     parts = urlsplit(uri)
-    if parts.scheme != "vless" or not parts.username or parts.password is not None or parts.path:
+    if parts.scheme != "vless" or not parts.username or parts.password is not None or parts.path not in {"", "/"}:
         reject("invalid VLESS URI structure")
     credential = str(uuid.UUID(unquote(parts.username, errors="strict")))
     if not parts.hostname or not parts.port:
@@ -184,42 +193,156 @@ def write_status(status):
             path.unlink(missing_ok=True)
 
 
-def run():
-    config = RUNTIME / "config.json"
+def https_url(url):
+    parts = urlsplit(url)
+    if (parts.scheme != "https" or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.fragment
+            or any(char.isspace() or ord(char) < 32 for char in url)):
+        reject("invalid HTTPS subscription URL")
+    return url
+
+
+class HTTPSRedirect(HTTPRedirectHandler):
+    max_redirections = 3
+
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return super().redirect_request(request, fp, code, msg, headers, https_url(newurl))
+
+
+@contextmanager
+def deadline(seconds):
+    def expired(signum, frame):
+        raise TimeoutError("operation deadline exceeded")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
     try:
-        RUNTIME.mkdir(mode=0o750, exist_ok=True)
-        group = grp.getgrnam("telerepka-vpn").gr_gid
-        os.chown(RUNTIME, 0, group)
-        RUNTIME.chmod(0o750)
-        config.unlink(missing_ok=True)
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def fetch_subscription(url):
+    opener = build_opener(ProxyHandler({}), HTTPSRedirect())
+    request = Request(https_url(url), headers={"Accept": "text/plain, application/octet-stream",
+                                             "User-Agent": "TeleRepka-sing-box/1"})
+    with deadline(15), opener.open(request, timeout=6) as response:
+        body = response.read(MAX_RESPONSE + 1)
+    if len(body) > MAX_RESPONSE:
+        reject("subscription response exceeds 1 MiB")
+    return body
+
+
+def subscription_entries(body):
+    lines = body.decode("utf-8-sig").splitlines()
+    if not any(line.strip().startswith("vless://") for line in lines):
+        encoded = b"".join(body.strip().split())
+        decoded = base64.b64decode(encoded + b"=" * (-len(encoded) % 4),
+                                   altchars=b"-_", validate=True)
+        lines = decoded.decode("utf-8-sig").splitlines()
+    return (line.strip() for line in lines if line.strip().startswith("vless://"))
+
+
+def serialized(payload):
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n"
+
+
+def check_config(payload):
+    result = subprocess.run([BINARY, "check", "-c", "/dev/stdin"], input=serialized(payload),
+                            text=True, timeout=5, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    return result.returncode == 0
+
+
+def select_config(body):
+    with deadline(20):
+        for entry in subscription_entries(body):
+            try:
+                payload = parse_vless(entry)
+                if check_config(payload):
+                    return payload
+            except (ValueError, binascii.Error, subprocess.TimeoutExpired):
+                continue
+    reject("subscription contains no compatible VLESS configuration")
+
+
+def atomic_write(path, text, mode, group=0):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(text)
+            stream.flush()
+            os.chown(temporary, 0, group)
+            temporary.chmod(mode)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def cached_config(source):
+    try:
+        entry = json.loads(CACHE.read_text())
+        if entry["source_sha256"] == source and isinstance(entry["config"], dict):
+            return entry["config"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def subscription_config(url, refresh):
+    source = hashlib.sha256(url.encode()).hexdigest()
+    old = cached_config(source)
+    if old is not None and not refresh and check_config(old):
+        return old, False
+    payload = select_config(fetch_subscription(url))
+    changed = payload != old
+    if changed:
+        atomic_write(CACHE, serialized({"source_sha256": source, "config": payload}), 0o600)
+    return payload, changed
+
+
+def run(refresh=False):
+    try:
         key = read_key()
         if not key:
-            write_status("key_missing")
-            return 1
-        payload = parse_vless(key)
-        with tempfile.NamedTemporaryFile(dir=RUNTIME, mode="w", delete=False) as stream:
-            path = Path(stream.name)
-            try:
-                json.dump(payload, stream)
-                stream.flush()
-                subprocess.run([BINARY, "check", "-c", str(path)], check=True, timeout=10,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL)
-                os.chown(path, 0, group)
-                path.chmod(0o640)
-                path.replace(config)
-            finally:
-                path.unlink(missing_ok=True)
+            if not refresh:
+                write_status("key_missing")
+            return 3 if refresh else 1
+        if refresh and not key.startswith("https://"):
+            return 3
+        CACHE_DIR.mkdir(mode=0o700, exist_ok=True)
+        with (CACHE_DIR / "subscription.lock").open("a") as lock:
+            # Do not hold the lock across the systemctl call in the timer.
+            os.fchmod(lock.fileno(), 0o600)
+            with deadline(8):
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            if key.startswith("https://"):
+                payload, changed = subscription_config(key, refresh)
+            else:
+                payload = parse_vless(key)
+                if not check_config(payload):
+                    reject("sing-box configuration check failed")
+                changed = False
+            if refresh:
+                return 0 if changed else 3
+            group = grp.getgrnam("telerepka-vpn").gr_gid
+            RUNTIME.mkdir(mode=0o750, exist_ok=True)
+            os.chown(RUNTIME, 0, group)
+            RUNTIME.chmod(0o750)
+            atomic_write(RUNTIME / "config.json", serialized(payload), 0o640, group)
         write_status("configured")
         return 0
     except InvalidConfig as exc:
         print(f"VPN configuration rejected: {exc}", file=sys.stderr)
     except (OSError, ValueError, KeyError, binascii.Error, subprocess.SubprocessError):
-        print("VPN configuration rejected: invalid VLESS URI or sing-box validation failed",
-              file=sys.stderr)
-    write_status("configuration_error")
+        print("VPN configuration rejected: fetch, decode or validation failed", file=sys.stderr)
+    if not refresh:
+        write_status("configuration_error")
     return 1
 
 
 if __name__ == "__main__":
-    sys.exit(run())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh", action="store_true")
+    sys.exit(run(parser.parse_args().refresh))

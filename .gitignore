@@ -24,3 +24,4 @@ data/*.db-*
 vless.key
 /vpn/config.json
 /vpn/proxy.pac
+/vpn/subscription.json

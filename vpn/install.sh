@@ -88,8 +88,8 @@ systemctl stop telerepka-vpn.service 2>/dev/null || true
 install -m 0755 "$tmp/sing-box" "$BINARY"
 touch "$BACKUP/binary-managed"
 install -m 0644 "$VPN"/{generate_config.py,generate_pac.py,status.py} "$LIB/"
-install -m 0755 "$VPN/status.sh" "$LIB/"
-install -m 0644 "$VPN/telerepka-vpn.service" "$UNIT"
+install -m 0755 "$VPN"/{status.sh,refresh.sh} "$LIB/"
+install -m 0644 "$VPN"/telerepka-vpn{.service,-refresh.service,-refresh.timer} /etc/systemd/system/
 touch "$BACKUP/unit-managed"
 install -m 0644 "$tmp/proxy.pac" "$SHARE/proxy.pac"
 if [[ -f "$LAUNCHER" ]]; then
@@ -97,4 +97,4 @@ if [[ -f "$LAUNCHER" ]]; then
     sha256sum "$LAUNCHER" > "$BACKUP/kiosk-session.installed.sha256"
 fi
 systemctl daemon-reload
-systemctl enable --now telerepka-vpn.service
+systemctl enable --now telerepka-vpn.service telerepka-vpn-refresh.timer
