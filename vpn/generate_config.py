@@ -196,10 +196,10 @@ def write_status(status):
 def https_url(url):
     parts = urlsplit(url)
     if (parts.scheme != "https" or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.fragment
+            or parts.password is not None
             or any(char.isspace() or ord(char) < 32 for char in url)):
         reject("invalid HTTPS subscription URL")
-    return url
+    return parts._replace(fragment="").geturl()
 
 
 class HTTPSRedirect(HTTPRedirectHandler):
@@ -224,7 +224,7 @@ def deadline(seconds):
 
 
 def fetch_subscription(url):
-    opener = build_opener(ProxyHandler({}), HTTPSRedirect())
+    opener = build_opener(ProxyHandler(), HTTPSRedirect())
     request = Request(https_url(url), headers={"Accept": "text/plain, application/octet-stream",
                                              "User-Agent": "TeleRepka-sing-box/1"})
     with deadline(15), opener.open(request, timeout=6) as response:
@@ -291,6 +291,7 @@ def cached_config(source):
 
 
 def subscription_config(url, refresh):
+    url = https_url(url)
     source = hashlib.sha256(url.encode()).hexdigest()
     old = cached_config(source)
     if old is not None and not refresh and check_config(old):

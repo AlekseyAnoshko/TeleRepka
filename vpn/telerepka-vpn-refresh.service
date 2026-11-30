@@ -5,6 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/environment
 ExecStart=/usr/local/lib/telerepka/vpn/refresh.sh
 TimeoutStartSec=55s
 UMask=0077
