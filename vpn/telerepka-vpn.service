@@ -1,0 +1,30 @@
+[Unit]
+Description=TeleRepka loopback VLESS proxy
+Wants=network-online.target
+After=network-online.target sing-box.service
+Conflicts=sing-box.service
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=telerepka-vpn
+Group=telerepka-vpn
+ExecCondition=+/usr/bin/python3 -B /usr/local/lib/telerepka/vpn/generate_config.py
+ExecStart=/usr/local/bin/sing-box run -c /run/telerepka-vpn/config.json
+ExecStopPost=+/usr/bin/rm -f /run/telerepka-vpn/config.json
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=20s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

@@ -4,13 +4,15 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET_USER=""
 WITH_KIOSK=0
+WITH_VPN=0
 DRY_RUN=0
 while (($#)); do
   case "$1" in
     --user) TARGET_USER="$2"; shift 2 ;;
     --with-kiosk) WITH_KIOSK=1; shift ;;
+    --with-vpn) WITH_VPN=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) echo "sudo bash deploy/install.sh --user USER [--with-kiosk] [--dry-run]"; exit 0 ;;
+    -h|--help) echo "sudo bash deploy/install.sh --user USER [--with-kiosk] [--with-vpn] [--dry-run]"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -31,6 +33,7 @@ echo "Repository: $ROOT; kiosk user: $TARGET_USER; GDM kiosk: $WITH_KIOSK"
 if [[ $DRY_RUN == 1 ]]; then
   echo "DRY RUN: apt Python/venv/curl/x11/snapd; Snap Chromium; pip requirements;"
   echo "create secret and systemd Flask unit; optionally configure GDM autologin."
+  if [[ $WITH_VPN == 1 ]]; then echo "Install official ARM64 sing-box and TeleRepka VPN."; fi
   echo "No changes made. See deploy/README.md."
   exit 0
 fi
@@ -79,6 +82,9 @@ systemctl daemon-reload
 systemctl enable --now lab-hub-kiosk.service
 if [[ $WITH_KIOSK == 1 ]]; then
   bash "$ROOT/kiosk/setup-kiosk-session.sh" --user "$TARGET_USER"
+fi
+if [[ $WITH_VPN == 1 ]]; then
+  bash "$ROOT/vpn/install.sh"
 fi
 echo "Installed. Check: sudo bash deploy/check.sh"
 echo "If --with-kiosk: reboot manually with sudo reboot"

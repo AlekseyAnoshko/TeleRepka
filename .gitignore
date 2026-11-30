@@ -19,3 +19,8 @@ tools/dht11_wiringrp
 # Local employee database
 data/*.db
 data/*.db-*
+
+# Local VPN secrets and generated configuration
+vless.key
+/vpn/config.json
+/vpn/proxy.pac

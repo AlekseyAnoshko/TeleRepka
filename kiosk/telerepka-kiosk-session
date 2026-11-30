@@ -51,6 +51,14 @@ case "${TELEREPKA_GPU_PROFILE:-normal}" in
     *) echo "Unknown TELEREPKA_GPU_PROFILE"; exit 2 ;;
 esac
 
+# The shell reads the public PAC; confined Chromium receives a data URL.
+PAC_ARGS=()
+PAC_FILE=/usr/local/share/telerepka/proxy.pac
+if [[ "${TELEREPKA_USE_PAC:-1}" == 1 && -s "$PAC_FILE" ]]; then
+    PAC_DATA=$(base64 -w 0 "$PAC_FILE") || exit 1
+    PAC_ARGS=("--proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,$PAC_DATA")
+fi
+
 run_chromium() {
     RES=$(get_resolution)
     W=${RES%%x*}; H=${RES#*x}; H=${H%%[!0-9]*}
@@ -71,6 +79,7 @@ run_chromium() {
         --force-device-scale-factor=1 \
         "${SIZE_ARGS[@]}" \
         "${GPU_ARGS[@]}" \
+        "${PAC_ARGS[@]}" \
         --no-first-run \
         --noerrdialogs \
         --disable-infobars \

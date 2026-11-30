@@ -119,6 +119,17 @@ def save_state(state):
     temporary.replace(STATE)
 
 
+def vpn_status():
+    helper = Path("/usr/local/lib/telerepka/vpn/status.py")
+    if not helper.is_file():
+        return None
+    output = command("/usr/bin/python3", "-B", str(helper))
+    try:
+        return json.loads(output) if output is not None else {"state": "unknown"}
+    except ValueError:
+        return {"state": "unknown"}
+
+
 def main():
     state = load_state()
     now = time.monotonic()
@@ -160,6 +171,7 @@ def main():
             except (ValueError, KeyError, TypeError):
                 sensors[name] = None
         heartbeat(state, probes=probes, display=xorg, chromium=version, sensors=sensors,
+                  vpn=vpn_status(),
                   flask_process=process_sample((flask_pid or "").strip()),
                   chromium_process=process_sample((browser_pid or "").strip()))
         state["last_heartbeat"] = now

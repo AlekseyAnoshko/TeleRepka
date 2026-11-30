@@ -1,0 +1,21 @@
+# Takes priority over proxy-domains.txt.
+localhost
+local
+lan
+home.arpa
+internal
+intranet
+int
+ru
+рф
+su
+istu.edu
+yandex.com
+yandex.net
+yandexcloud.net
+yastatic.net
+rutube.ru
+vk.com
+vkvideo.ru
+vkuseraudio.net
+vkuserlive.com

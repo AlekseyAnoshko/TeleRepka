@@ -1,0 +1,20 @@
+# Exact hosts and their subdomains, one suffix per line.
+youtube.com
+youtu.be
+youtube-nocookie.com
+googlevideo.com
+ytimg.com
+ggpht.com
+youtubei.googleapis.com
+youtube.googleapis.com
+youtubekids.com
+youtubeeducation.com
+chatgpt.com
+openai.com
+oaistatic.com
+oaiusercontent.com
+chat.com
+instagram.com
+cdninstagram.com
+fbcdn.net
+fbsbx.com

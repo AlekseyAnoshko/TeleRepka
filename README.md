@@ -257,3 +257,7 @@ TeleRepka/
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — правила разработки.
 - [deploy/README.md](deploy/README.md) — установка на новую плату.
 - [kiosk/KIOSK.md](kiosk/KIOSK.md) — сеанс киоска, Chromium и GPU.
+
+### Опциональный прокси Chromium
+
+TeleRepka поддерживает локальный sing-box/VLESS для выбранных доменов Chromium. Параметр новой установки — `--with-vpn`. Для работающей платы предусмотрен отдельный установщик, ключ добавляет владелец в `/etc/telerepka/vpn/vless.key`. [Установка, правила PAC и откат](vpn/README.md).
