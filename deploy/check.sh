@@ -3,6 +3,16 @@
 set -u
 echo "=== Service ==="
 systemctl status lab-hub-kiosk.service --no-pager | head -16 || true
+echo "=== Stability services ==="
+for unit in telerepka-sensor@bme280.service telerepka-sensor@mhz19b.service telerepka-health.timer; do
+  printf "%s: " "$unit"; systemctl is-active "$unit" || true
+done
+echo "=== Health endpoint ==="
+curl -fsS --max-time 5 http://127.0.0.1:5000/healthz || true
+echo "=== Sensor caches ==="
+for sensor in bme280 mhz19b; do
+  printf "%s: " "$sensor"; cat "/run/telerepka-sensors/$sensor.json" 2>/dev/null || echo "unavailable"; printf '\n'
+done
 echo "=== HTTP ==="
 curl -sS --max-time 5 -o /dev/null -w 'HTTP %{http_code}\n' 'http://127.0.0.1:5000/?kiosk=1' || true
 echo "=== Employee SQLite database ==="
@@ -39,5 +49,7 @@ curl -fsS --max-time 3 'http://127.0.0.1:9222/json/list' | head -c 300 || true
 printf '\n'
 echo "=== Resolution (requires graphical DISPLAY) ==="
 xrandr --current 2>&1 | head -12 || true
+echo "=== Recent monitor logs ==="
+journalctl -u telerepka-health.service -n 5 --no-pager || true
 echo "=== Recent logs ==="
 journalctl -u lab-hub-kiosk.service -n 12 --no-pager || true

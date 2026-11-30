@@ -12,7 +12,9 @@ from pathlib import Path
 from telerepka_telemetry import BOOT_ID, emit, heartbeat, process_sample, read
 
 STATE = Path("/run/telerepka-health/state.json")
-OWNER = "aaf"
+OWNER = os.getenv("TELEREPKA_KIOSK_USER", "aaf")
+PROJECT_ROOT = Path(os.getenv("TELEREPKA_PROJECT_ROOT", "/home/aaf/git/TeleRepka"))
+WITH_KIOSK = os.getenv("TELEREPKA_WITH_KIOSK", "1") == "1"
 THRESHOLD = 3
 COOLDOWN = 120
 WINDOW = 900
@@ -75,7 +77,7 @@ def probe_browser_locally():
 
 
 def probe_browser():
-    output = user_command("/home/aaf/git/TeleRepka/.venv/bin/python", "-B",
+    output = user_command(str(PROJECT_ROOT / ".venv/bin/python"), "-B",
                           __file__, "--browser-probe")
     if output is None:
         return False, None
@@ -122,9 +124,9 @@ def save_state(state):
 def main():
     state = load_state()
     now = time.monotonic()
-    xorg = probe_xorg()
+    xorg = probe_xorg() if WITH_KIOSK else {"available": None, "mode": None}
     flask = probe_flask()
-    browser, version = probe_browser()
+    browser, version = probe_browser() if WITH_KIOSK else (None, None)
     probes = {"flask": flask, "xorg": xorg["available"], "chromium": browser}
     monitor_state = {"flask": flask, "xorg": xorg["available"],
                      "chromium": browser if xorg["available"] and flask else None}
@@ -149,7 +151,7 @@ def main():
     if now - state.get("last_heartbeat", -60) >= 60:
         flask_pid = command("systemctl", "show", "-p", "MainPID", "--value", RECOVERY_UNITS["flask"])
         browser_pid = user_command("systemctl", "--user", "show", "-p", "MainPID", "--value",
-                                   RECOVERY_UNITS["chromium"])
+                                   RECOVERY_UNITS["chromium"]) if WITH_KIOSK else None
         sensors = {}
         for name in ("bme280", "mhz19b"):
             path = f"/run/telerepka-sensors/{name}.json"

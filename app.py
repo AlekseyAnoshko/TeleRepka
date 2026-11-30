@@ -667,8 +667,8 @@ def tv_input_mouse():
         return {"ok": False, "error": "Out of bounds"}, 400
 
     env = os.environ.copy()
-    env["DISPLAY"] = ":0"
-    env["XAUTHORITY"] = "/run/user/1000/gdm/Xauthority"
+    env["DISPLAY"] = KIOSK_DISPLAY
+    env["XAUTHORITY"] = os.environ.get("XAUTHORITY", "/run/user/1000/gdm/Xauthority")
 
     try:
         subprocess.run(

@@ -42,6 +42,7 @@ id "$KIOSK_USER" >/dev/null 2>&1 || { echo "$LOG_PREFIX Пользователь
 
 log "=== 1. Файлы сеанса ==="
 run install -D -m 755 "$DIR/telerepka-kiosk-session" /usr/local/lib/telerepka/kiosk-session
+run install -D -m 644 "$DIR/telerepka-chromium.service" /etc/systemd/user/telerepka-chromium.service
 run install -D -m 644 "$DIR/telerepka.desktop" /usr/share/xsessions/telerepka.desktop
 
 log "=== 2. Резервные копии ==="
