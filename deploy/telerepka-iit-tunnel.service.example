@@ -1,0 +1,14 @@
+# Copy to ~/.config/systemd/user/telerepka-iit-tunnel.service
+# Configure the "iit-gateway" alias and independently verify the host key first.
+[Unit]
+Description=TeleRepka secure tunnel to IIT AI Gateway
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ssh -NT -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o ConnectTimeout=10 -o ForwardAgent=no -L 127.0.0.1:17991:127.0.0.1:17991 iit-gateway
+Restart=always
+RestartSec=15
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

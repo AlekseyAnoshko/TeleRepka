@@ -291,6 +291,7 @@ TeleRepka/
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, маршруты, события Socket.IO.
 - [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) — состояние развёрнутой платы.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — правила разработки.
+- [docs/VOICE.md](docs/VOICE.md) — экспериментальный голосовой интерфейс и IIT AI Gateway.
 - [deploy/README.md](deploy/README.md) — установка на новую плату.
 - [kiosk/KIOSK.md](kiosk/KIOSK.md) — сеанс киоска, Chromium и GPU.
 - [deploy/STABILITY.md](deploy/STABILITY.md) — поэтапное обновление и откат.
