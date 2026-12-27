@@ -1,2 +1,4 @@
 vosk==0.3.45
 websocket-client>=1.2,<2
+
+requests>=2.31,<3
