@@ -24,6 +24,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 KEY = Path("/etc/telerepka/vpn/vless.key")
 UPSTREAM_PROXY = Path("/etc/telerepka/vpn/upstream-http-proxy.conf")
+UPSTREAM_BYPASS = Path("/etc/telerepka/vpn/upstream-bypass-domains.txt")
 RUNTIME = Path("/run/telerepka-vpn")
 STATUS = Path("/run/telerepka-vpn-status")
 BINARY = "/usr/local/bin/sing-box"
@@ -197,7 +198,35 @@ def read_upstream_proxy():
         return raw.decode().strip()
 
 
-def apply_upstream_proxy(payload, url):
+def read_upstream_bypass():
+    """Optional explicit suffix list; separate from internal DIRECT PAC zones."""
+    try:
+        fd = os.open(UPSTREAM_BYPASS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return []
+    with os.fdopen(fd, "rb") as stream:
+        mode = os.fstat(stream.fileno())
+        if mode.st_uid != 0 or not stat.S_ISREG(mode.st_mode) or stat.S_IMODE(mode.st_mode) != 0o600:
+            reject("upstream bypass must be a root-owned regular file with mode 0600")
+        raw = stream.read(8193)
+        if len(raw) > 8192:
+            reject("upstream bypass file too large")
+    result = set()
+    for line in raw.decode().splitlines():
+        value = line.split("#", 1)[0].strip().lower().rstrip(".")
+        if not value:
+            continue
+        value = hostname(value)
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            result.add(value)
+        else:
+            reject("upstream bypass must contain domain suffixes, not IP addresses")
+    return sorted(result)
+
+
+def apply_upstream_proxy(payload, url, bypass=()):
     """Add an explicit HTTP CONNECT detour to runtime only; keep cached VLESS intact."""
     if not url:
         return payload
@@ -223,6 +252,11 @@ def apply_upstream_proxy(payload, url):
         "server": hostname(parts.hostname), "server_port": port,
         "domain_resolver": "system",
     })
+    if bypass:
+        normalized = sorted({hostname(x.lower().rstrip(".")) for x in bypass})
+        rule = {"domain": normalized, "domain_suffix": ["." + x for x in normalized],
+                "action": "route", "outbound": "upstream-http"}
+        payload["route"]["rules"] = [rule, *payload["route"].get("rules", [])]
     return payload
 
 
@@ -375,7 +409,7 @@ def run(refresh=False):
                 return 0 if changed else 3
             proxy = read_upstream_proxy()
             if proxy:
-                payload = apply_upstream_proxy(payload, proxy)
+                payload = apply_upstream_proxy(payload, proxy, read_upstream_bypass())
                 if not check_config(payload):
                     reject("sing-box upstream proxy configuration check failed")
             group = grp.getgrnam("telerepka-vpn").gr_gid

@@ -24,6 +24,16 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(result["route"],before["route"])
         self.assertEqual(result["inbounds"],before["inbounds"])
 
+    def test_domain_bypass_uses_http_and_preserves_final(self):
+        before=copy.deepcopy(self.payload)
+        result=apply_upstream_proxy(self.payload,"http://proxy.example.invalid:3128",["ru","edu"])
+        rule=result["route"]["rules"][0]
+        self.assertEqual(rule["domain"],["edu","ru"])
+        self.assertEqual(rule["domain_suffix"],[".edu",".ru"])
+        self.assertEqual(rule["outbound"],"upstream-http")
+        self.assertEqual(result["route"]["final"],"vless")
+        self.assertEqual(self.payload,before)
+
     def test_reject_unsafe_proxy_values(self):
         for url in ("socks5://proxy:1080","http://u:p@proxy:80","http://proxy:80/path","http://proxy:80?a=1","http://proxy:70000","http://proxy:0","http://proxy:80#x","http://bad host"):
             with self.subTest(url=url), self.assertRaises((InvalidConfig,ValueError)):
