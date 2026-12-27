@@ -23,6 +23,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 KEY = Path("/etc/telerepka/vpn/vless.key")
+UPSTREAM_PROXY = Path("/etc/telerepka/vpn/upstream-http-proxy.conf")
 RUNTIME = Path("/run/telerepka-vpn")
 STATUS = Path("/run/telerepka-vpn-status")
 BINARY = "/usr/local/bin/sing-box"
@@ -180,6 +181,51 @@ def read_key():
         return raw.decode().strip()
 
 
+def read_upstream_proxy():
+    """Optional root-owned HTTP CONNECT proxy; deliberately not the implicit environment."""
+    try:
+        fd = os.open(UPSTREAM_PROXY, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return ""
+    with os.fdopen(fd, "rb") as stream:
+        mode = os.fstat(stream.fileno())
+        if mode.st_uid != 0 or not stat.S_ISREG(mode.st_mode) or stat.S_IMODE(mode.st_mode) != 0o600:
+            reject("upstream proxy must be a root-owned regular file with mode 0600")
+        raw = stream.read(1025)
+        if len(raw) > 1024:
+            reject("upstream proxy file too large")
+        return raw.decode().strip()
+
+
+def apply_upstream_proxy(payload, url):
+    """Add an explicit HTTP CONNECT detour to runtime only; keep cached VLESS intact."""
+    if not url:
+        return payload
+    if any(c.isspace() or ord(c) < 32 for c in url):
+        reject("invalid upstream proxy URL")
+    try:
+        parts = urlsplit(url)
+        port = 80 if parts.port is None else parts.port
+    except ValueError:
+        reject("invalid upstream proxy URL")
+    if (parts.scheme != "http" or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.path not in ("", "/")
+            or parts.query or parts.fragment or not 1 <= port <= 65535):
+        reject("upstream proxy must be an unauthenticated HTTP URL")
+    payload = json.loads(serialized(payload))
+    outbound = next((o for o in payload["outbounds"] if o.get("type") == "vless"), None)
+    if outbound is None or outbound.get("detour") or any(o.get("tag") == "upstream-http" for o in payload["outbounds"]):
+        reject("unexpected VLESS outbound configuration")
+    outbound["detour"] = "upstream-http"
+    outbound.pop("domain_resolver", None)
+    payload["outbounds"].append({
+        "type": "http", "tag": "upstream-http",
+        "server": hostname(parts.hostname), "server_port": port,
+        "domain_resolver": "system",
+    })
+    return payload
+
+
 def write_status(status):
     with tempfile.NamedTemporaryFile(dir=STATUS.parent, prefix=".telerepka-vpn-status-",
                                      mode="w", delete=False) as stream:
@@ -327,6 +373,11 @@ def run(refresh=False):
                 changed = False
             if refresh:
                 return 0 if changed else 3
+            proxy = read_upstream_proxy()
+            if proxy:
+                payload = apply_upstream_proxy(payload, proxy)
+                if not check_config(payload):
+                    reject("sing-box upstream proxy configuration check failed")
             group = grp.getgrnam("telerepka-vpn").gr_gid
             RUNTIME.mkdir(mode=0o750, exist_ok=True)
             os.chown(RUNTIME, 0, group)

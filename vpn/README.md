@@ -41,3 +41,26 @@ systemctl --user restart telerepka-chromium.service
 При откате выполнить `sudo bash vpn/uninstall.sh`, затем перезапустить Chromium. Скрипт сохраняет ключ, пользовательские списки, исходные резервные копии и выделенную учётную запись. Состояние обычной службы sing-box восстанавливается. Для временного снятия PAC без удаления пакета можно передать `TELEREPKA_USE_PAC=0` в окружение user unit Chromium и перезапустить его.
 
 Источники: [официальная установка sing-box](https://sing-box.sagernet.org/installation/package-manager/), [VLESS](https://sing-box.sagernet.org/configuration/outbound/vless/), [TLS и REALITY](https://sing-box.sagernet.org/configuration/shared/tls/), [поддержка PAC data URL в Chromium](https://chromium.googlesource.com/chromium/src/+/HEAD/net/proxy_resolution/pac_file_fetcher_impl.cc).
+
+## Опциональный выход к VLESS через HTTP CONNECT
+
+Если прямой TCP-доступ к VLESS-серверу недоступен, но разрешён существующий
+внутренний HTTP CONNECT прокси, генератор может добавить отдельный outbound
+`upstream-http` и направить через него только VLESS-соединение (detour).
+TLS/REALITY, сервер-назначение, loopback-порт, PAC и маршруты ОС не меняются.
+Обновление HTTPS-подписки и root-кэш сохраняют исходную VLESS-конфигурацию.
+
+Для включения администратор создаёт root-owned файл с режимом 0600
+`/etc/telerepka/vpn/upstream-http-proxy.conf` с одной строкой вида
+`http://proxy.example.invalid:3128` (без учётных данных). После проверки
+генератора перезапускается только `telerepka-vpn.service`. Для отката убрать
+этот файл и перезапустить службу. Без файла поведение прежнее.
+Не помещать адреса реальной инфраструктуры или подписки в Git.
+
+Проверка 27.12.2026 на изолированном loopback экземпляре: HTTPS example.com
+200, Google и YouTube generate_204 — 204. Это не включает VPN для клиентов
+Wi-Fi: отдельная маршрутизация клиентов пока не реализована.
+
+После установки исправления на действующей плате подтверждены те же HTTP
+коды через основной порт 10808, служба активна. Перезапускались только VPN;
+киоск и IIT SSH-туннель остались активными.
