@@ -10,6 +10,7 @@ import requests
 from vosk import KaldiRecognizer
 from websockets.sync.client import connect
 from wake_probe import RATE, detected
+from mic_gain import MicGain
 
 COMMANDS = {
     "совещание": "meetings", "совещания": "meetings",
@@ -55,6 +56,7 @@ def event(result, wake=False):
 
 def listen(device, model, seconds, wake):
     rec = make_recognizer(model,wake)
+    gain = MicGain()
     proc = subprocess.Popen(
         ["parec","--device="+device,"--raw","--format=s16le","--rate=16000","--channels=1","--latency-msec=100"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -69,7 +71,7 @@ def listen(device, model, seconds, wake):
             if not chunk:raise RuntimeError("Audio source closed")
             if not wake:
                 chunk=chunk[:limit-received];chunks.append(chunk);received+=len(chunk)
-            if rec.AcceptWaveform(chunk):
+            if rec.AcceptWaveform(gain.process(chunk)):
                 hit=event(rec.Result(),wake)
                 if hit:return hit,None
         hit=event(rec.FinalResult(),wake)
