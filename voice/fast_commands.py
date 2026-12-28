@@ -11,6 +11,7 @@ from vosk import KaldiRecognizer
 from websockets.sync.client import connect
 from wake_probe import RATE, detected
 from mic_gain import MicGain
+from speech_endpoint import SpeechEndpoint
 
 COMMANDS = {
     "совещание": "meetings", "совещания": "meetings",
@@ -67,6 +68,12 @@ def question_endpoint(result, received):
 def listen(device, model, seconds, wake):
     rec = make_recognizer(model,wake)
     gain = MicGain()
+    endpoint = None
+    if not wake:
+        try:
+            endpoint = SpeechEndpoint()
+        except (OSError, AttributeError, RuntimeError):
+            endpoint = None
     proc = subprocess.Popen(
         ["parec","--device="+device,"--raw","--format=s16le","--rate=16000","--channels=1","--latency-msec=100"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -85,11 +92,14 @@ def listen(device, model, seconds, wake):
                 result=rec.Result()
                 hit=event(result,wake)
                 if hit:return hit,None
-                if not wake and question_endpoint(result,received):
+                if endpoint is None and not wake and question_endpoint(result,received):
                     break
+            if endpoint is not None and endpoint.feed(chunk):
+                break
         hit=event(rec.FinalResult(),wake)
         if hit:return hit,None
     finally:
+        if endpoint is not None: endpoint.close()
         sel.close();proc.terminate()
         try:proc.wait(timeout=2)
         except subprocess.TimeoutExpired:proc.kill();proc.wait()
