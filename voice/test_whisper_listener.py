@@ -11,6 +11,13 @@ class TestWhisperListener(unittest.TestCase):
         self.assertIsNone(split_wake("Телерепками"))
         self.assertIsNone(split_wake("Сегодня хорошая погода"))
         self.assertEqual(split_wake("Телерепка Телерепка"), "")
+    def test_navigation_phrases(self):
+        from gateway_client import command_key
+        from fast_commands import COMMANDS
+        for phrase in ("Телерепка, включи Яндекс.Музыку!", "Запусти Яндекс Музыку", "Открыть Яндекс Музыку"):
+            self.assertEqual(COMMANDS.get(command_key(phrase)), "music")
+        self.assertEqual(COMMANDS.get(command_key("Телерепка, включи ютюб")), "youtube")
+        self.assertIsNone(COMMANDS.get(command_key("Почему не работает Яндекс Музыка?")))
     def test_vad(self):
         s=Segment()
         speech=struct.pack("<h",1000)*320
