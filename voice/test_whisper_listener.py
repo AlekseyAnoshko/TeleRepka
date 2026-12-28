@@ -1,16 +1,20 @@
 import struct
 import unittest
-from whisper_listener import Segment, split_wake, make_wav, decode
+from whisper_listener import Segment, is_wake, eligible_wake, make_wav, decode
 from gateway_client import check_wav
 
 class TestWhisperListener(unittest.TestCase):
     def test_exact_wake(self):
-        self.assertEqual(split_wake("Телерепка!"), "")
-        self.assertEqual(split_wake("Теле репка, кто ты?"), "кто ты?")
-        self.assertIsNone(split_wake("Привет, Телерепка"))
-        self.assertIsNone(split_wake("Телерепками"))
-        self.assertIsNone(split_wake("Сегодня хорошая погода"))
-        self.assertEqual(split_wake("Телерепка Телерепка"), "")
+        for phrase in ("Телерепка!", "Теле репка", " телерепка. "):
+            self.assertTrue(is_wake(phrase))
+        for phrase in ("Телерепка, кто ты?", "Привет, Телерепка",
+                       "Телерепками", "Сегодня хорошая погода", "Телерепка Телерепка", "", None):
+            self.assertFalse(is_wake(phrase))
+    def test_wake_duration_guard(self):
+        self.assertTrue(eligible_wake([bytes(640)]*100,35,False))
+        self.assertFalse(eligible_wake([bytes(640)]*250,35,False))
+        self.assertFalse(eligible_wake([bytes(640)]*100,10,False))
+        self.assertFalse(eligible_wake([bytes(640)]*100,35,True))
     def test_navigation_phrases(self):
         from gateway_client import command_key
         from fast_commands import COMMANDS

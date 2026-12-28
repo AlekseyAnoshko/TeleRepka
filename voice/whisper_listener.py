@@ -22,18 +22,17 @@ import fast_commands
 from speech_endpoint import WebRtcDetector, FRAME_BYTES, RATE
 
 LOG = logging.getLogger("telerepka-whisper")
-WAKE = re.compile(r"^\s*теле\s*репка\b[\s,.:;!?—-]*", re.I)
+WAKE = re.compile(r"\s*теле\s*репка[\s,.!?;:—-]*", re.I)
 MAX_FRAMES = 350
 
-def split_wake(text):
-    """None means no wake, empty means the name alone, otherwise a question."""
-    match = WAKE.match(text)
-    if match is None:
-        return None
-    tail = text[match.end():].strip()
-    if not tail or WAKE.fullmatch(tail):
-        return ""
-    return tail
+def is_wake(text):
+    """Only the isolated wake name enables the question stage."""
+    return isinstance(text,str) and WAKE.fullmatch(text) is not None
+
+def eligible_wake(frames, voiced, capped):
+    # Reject long speech and very brief noises before contacting Whisper.
+    return bool(frames) and not capped and 23 <= voiced <= 150 and len(frames) <= 225
+
 
 class Segment:
     def __init__(self, threshold=480, silence_ms=700):
@@ -127,26 +126,26 @@ def run(device, sink, wake_window, question_window, wake_threshold, question_thr
     LOG.info("LISTENING_WHISPER_WAKE")
     while True:
         try:
-            frames, _, capped = capture(device, wake_window, wake_threshold)
-            if not frames or capped:
+            frames, voiced, capped = capture(device, wake_window, wake_threshold)
+            if not eligible_wake(frames, voiced, capped):
+                del frames
                 continue
             text = decode(client, frames, capped)
             del frames
-            question = split_wake(text) if text else None
+            activated = is_wake(text)
             del text
-            if question is None:
+            if not activated:
                 # Ordinary speech ignored, no text or PCM written.
                 time.sleep(.5)
                 continue
             LOG.info("WAKE_DETECTED")
-            if not question:
-                play_hdmi(acknowledgement_tone(), sink)
-                frames, _, capped = capture(device, question_window, question_threshold)
-                question = decode(client, frames, capped)
-                del frames
-                if not question or split_wake(question) == "":
-                    LOG.info("QUESTION_NOT_RECOGNIZED")
-                    continue
+            play_hdmi(acknowledgement_tone(), sink)
+            frames, _, capped = capture(device, question_window, question_threshold)
+            question = decode(client, frames, capped)
+            del frames
+            if not question or is_wake(question):
+                LOG.info("QUESTION_NOT_RECOGNIZED")
+                continue
             key = command_key(question)
             if key in fast_commands.COMMANDS:
                 fast_commands.navigate(fast_commands.COMMANDS[key])

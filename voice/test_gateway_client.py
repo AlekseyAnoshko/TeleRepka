@@ -34,6 +34,7 @@ class GatewayTests(unittest.TestCase):
         with patch.object(self.client,"call",return_value=r) as call:
             self.assertEqual(self.client.answer("Что такое VLAN?"),"Виртуальная сеть.")
             self.assertEqual(call.call_args.kwargs["json"]["model"],g.MODEL)
+            self.assertIn("в женском роде",call.call_args.kwargs["json"]["messages"][0]["content"])
 
     def test_speech(self):
         r=MagicMock();r.iter_content.return_value=[self.raw]
