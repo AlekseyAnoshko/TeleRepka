@@ -17,6 +17,11 @@ class Commands(unittest.TestCase):
         self.assertIsNone(f.event(result("ютуб [unk]")))
         self.assertIsNone(f.event(result("совещание",0.5)))
         self.assertIsNone(f.event(result("совещание"),True))
+    def test_no_spurious_command_after_long_pause(self):
+        obj=json.loads(result("теле репка ютюб"))
+        obj["result"][2]["start"]=1.2
+        obj["result"][2]["end"]=1.5
+        self.assertEqual(f.event(json.dumps(obj),True),"wake")
     def test_reject_arbitrary_urls(self):
         with self.assertRaises(KeyError):f.navigate("https://example.com")
     def test_meeting_route(self):

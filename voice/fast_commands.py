@@ -43,7 +43,12 @@ def event(result, wake=False):
         if text == WAKE: return "wake"
         if text.startswith(WAKE + " "): text = text[len(WAKE)+1:]
         else: return None
-    if text in COMMANDS and all(w.get("conf",0)>=0.85 for w in obj.get("result",[])) and len(obj.get("result",[])) >= (len(text.split()) + (2 if wake else 0)):
+    words = obj.get("result",[])
+    if text in COMMANDS and all(w.get("conf",0)>=0.85 for w in words) and len(words) >= (len(text.split()) + (2 if wake else 0)):
+        # A long pause after the wake name means a separate question, not
+        # a forced guess of a command by the restricted grammar.
+        if wake and words[2]["start"] - words[1]["end"] > 0.50:
+            return "wake"
         return COMMANDS[text]
     if wake: return "wake"
     return None
