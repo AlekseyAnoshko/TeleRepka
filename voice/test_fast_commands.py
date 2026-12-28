@@ -8,7 +8,7 @@ def result(text,conf=0.99):
 
 class Commands(unittest.TestCase):
     def test_commands(self):
-        for phrase,kind in [("совещание","meetings"),("ютюб","youtube"),("яндекс музыка","music"),("начинаем совещание","meetings"),("на главный экран","home")]:
+        for phrase,kind in [("совещание","meetings"),("ютюб","youtube"),("яндекс музыка","music"),("начинаем совещание","meetings"),("на главный экран","home"),("вернуть основной экран","home"),("верни основной экран","home")]:
             self.assertEqual(f.event(result(phrase)),kind)
             self.assertEqual(f.event(result("теле репка "+phrase),True),kind)
     def test_wake_only_and_unknown(self):
