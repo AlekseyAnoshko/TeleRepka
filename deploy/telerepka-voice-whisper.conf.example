@@ -1,0 +1,5 @@
+# Optional; only enable in a room where pre-wake speech processing is authorized.
+# Install as ~/.config/systemd/user/telerepka-voice.service.d/90-whisper-wake.conf
+[Service]
+ExecStart=
+ExecStart=%h/.local/share/telerepka-voice-lab/.venv/bin/python -u %h/git/TeleRepka-voice-dev/voice/whisper_listener.py --device ${TELEREPKA_MIC_DEVICE}
