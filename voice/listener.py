@@ -6,6 +6,7 @@ import time
 from vosk import Model, SetLogLevel
 
 import wake_probe
+import fast_commands
 from gateway_client import (
     Gateway, acknowledgement_tone, capture_wav, command_key,
     local_action, play_hdmi, private_value,
@@ -23,8 +24,8 @@ def answer_question(client, text):
         # A wake word is not proof of a user's identity. Keep mail disabled
         # in always-on mode until speaker authorization and SMTP are ready.
         return "Выдача протокола пока требует подтверждения пользователя."
-    if command in NAVIGATION:
-        return local_action(text, enabled=True)
+    if command in fast_commands.COMMANDS:
+        return fast_commands.navigate(fast_commands.COMMANDS[command])
     return client.answer(text)
 
 
@@ -37,7 +38,8 @@ def run(device, sink, seconds):
     LOG.info("LISTENING_LOCAL_WAKE")
     while True:
         try:
-            if not wake_probe.read_mic(device, 15, wake_probe.new_recognizer(model)):
+            hit, _ = fast_commands.listen(device, model, 15, wake=True)
+            if not hit:
                 continue
         except (OSError, RuntimeError) as e:
             LOG.warning("MIC_UNAVAILABLE %s; retrying", type(e).__name__)
@@ -47,9 +49,19 @@ def run(device, sink, seconds):
         try:
             # The wake reader has closed before playing the cue and cannot
             # hear the reply. Never retain PCM or transcripts on disk.
+            if hit != "wake":
+                fast_commands.navigate(hit)
+                LOG.info("LOCAL_COMMAND_OK %s",hit)
+                play_hdmi(acknowledgement_tone(), sink)
+                continue
             play_hdmi(acknowledgement_tone(), sink)
             time.sleep(0.15)
-            raw = capture_wav(device, seconds)
+            command, raw = fast_commands.listen(device, model, seconds, wake=False)
+            if command:
+                fast_commands.navigate(command)
+                LOG.info("LOCAL_COMMAND_OK %s",command)
+                play_hdmi(acknowledgement_tone(), sink)
+                continue
             question = client.transcribe(raw)
             del raw
             LOG.info("QUESTION_TRANSCRIBED")

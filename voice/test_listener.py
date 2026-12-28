@@ -9,9 +9,9 @@ class ListenerTests(unittest.TestCase):
         client.answer.assert_called_once_with("Что такое VLAN?")
     def test_navigation(self):
         client=Mock()
-        with patch.object(listener,'local_action',return_value="Открываю.") as action:
+        with patch.object(listener.fast_commands,'navigate',return_value="Открываю.") as action:
             self.assertEqual(listener.answer_question(client,"Телерепка, открой совещания"),"Открываю.")
-            action.assert_called_once_with("Телерепка, открой совещания",enabled=True)
+            action.assert_called_once_with("meetings")
         client.answer.assert_not_called()
     def test_mail_is_denied_without_speaker_auth(self):
         client=Mock()
