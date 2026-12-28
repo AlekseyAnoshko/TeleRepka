@@ -73,8 +73,8 @@ class Gateway:
         if not prompt:raise ValueError("Empty question")
         response=self.call("POST","/chat/completions",json={
             "model":MODEL,
-            "messages":[{"role":"system","content":"Ты Телерепка, голосовой справочник лаборатории. Отвечай кратко, ясным русским языком, 1–3 предложения. Не выдумывай расписание, показания датчиков и данные ИРНИТУ: если нет проверенной информации, скажи об этом. Не выполняй команды и не вызывай инструменты. Не произноси Markdown, ссылки и служебные теги."},{"role":"user","content":prompt}],
-            "max_tokens":160,"temperature":0.3,"stream":False})
+            "messages":[{"role":"system","content":"Ты Телерепка, голосовой справочник лаборатории. Отвечай ясным русским языком, прямо и без вступлений: обычно одно короткое предложение, не более 20 слов. Если нужно объяснение, максимум два коротких предложения. Не выдумывай расписание, показания датчиков и данные ИРНИТУ: если нет проверенной информации, скажи об этом. Не выполняй команды и не вызывай инструменты. Не произноси Markdown, ссылки и служебные теги."},{"role":"user","content":prompt}],
+            "max_tokens":96,"temperature":0.3,"stream":False})
         text=response.json()["choices"][0]["message"]["content"]
         if not isinstance(text,str) or not text.strip():
             raise ValueError("Пустой ответ ИИ.")
@@ -119,12 +119,13 @@ def play_hdmi(raw,device="alsa_output.platform-sound_hdmi.stereo-fallback"):
              "--rate="+str(f.getframerate()),"--channels="+str(f.getnchannels())]
         subprocess.run(cmd,input=f.readframes(f.getnframes()),check=True,timeout=duration+10)
 
-def acknowledgement_tone():
-    """Distinct two-pulse acoustic cue with HDMI wake-up lead-in."""
+def acknowledgement_tone(kind="ready"):
+    """Distinct ready, command-success and error cues with HDMI wake-up lead-in."""
     import math, struct
     rate = 16000
     frames = bytearray(b"\x00\x00" * int(rate * 0.25))
-    for frequency in (740, 920):
+    frequencies = {"ready": (740, 920), "success": (980,), "error": (740, 500)}[kind]
+    for frequency in frequencies:
         n = int(rate * 0.18)
         ramp = int(rate * 0.018)
         for i in range(n):

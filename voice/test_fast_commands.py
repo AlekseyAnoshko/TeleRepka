@@ -22,6 +22,12 @@ class Commands(unittest.TestCase):
         obj["result"][2]["start"]=1.2
         obj["result"][2]["end"]=1.5
         self.assertEqual(f.event(json.dumps(obj),True),"wake")
+    def test_question_endpoint(self):
+        full=32000*2
+        audible=json.dumps({"text":"[unk]","result":[{"word":"[unk]","start":0.4,"end":1.1}]})
+        self.assertTrue(f.question_endpoint(audible,full))
+        self.assertFalse(f.question_endpoint(audible,1000))
+        self.assertFalse(f.question_endpoint('{"text":""}',full))
     def test_reject_arbitrary_urls(self):
         with self.assertRaises(KeyError):f.navigate("https://example.com")
     def test_meeting_route(self):

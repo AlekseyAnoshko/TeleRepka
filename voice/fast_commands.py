@@ -54,6 +54,16 @@ def event(result, wake=False):
     if wake: return "wake"
     return None
 
+def question_endpoint(result, received):
+    """Vosk has emitted an endpoint after a real utterance, not initial silence."""
+    if received < int(RATE * 2 * 1.2):
+        return False
+    obj = json.loads(result)
+    words = obj.get("result", [])
+    return bool(obj.get("text", "").strip()) and sum(
+        max(0, w.get("end", 0) - w.get("start", 0)) for w in words
+    ) >= 0.30
+
 def listen(device, model, seconds, wake):
     rec = make_recognizer(model,wake)
     gain = MicGain()
@@ -72,8 +82,11 @@ def listen(device, model, seconds, wake):
             if not wake:
                 chunk=chunk[:limit-received];chunks.append(chunk);received+=len(chunk)
             if rec.AcceptWaveform(gain.process(chunk)):
-                hit=event(rec.Result(),wake)
+                result=rec.Result()
+                hit=event(result,wake)
                 if hit:return hit,None
+                if not wake and question_endpoint(result,received):
+                    break
         hit=event(rec.FinalResult(),wake)
         if hit:return hit,None
     finally:

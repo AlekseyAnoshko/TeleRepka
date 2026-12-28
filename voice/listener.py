@@ -52,16 +52,18 @@ def run(device, sink, seconds):
             if hit != "wake":
                 fast_commands.navigate(hit)
                 LOG.info("LOCAL_COMMAND_OK %s",hit)
-                play_hdmi(acknowledgement_tone(), sink)
+                play_hdmi(acknowledgement_tone("success"), sink)
                 continue
             play_hdmi(acknowledgement_tone(), sink)
-            time.sleep(0.15)
+            time.sleep(0.05)
             command, raw = fast_commands.listen(device, model, seconds, wake=False)
             if command:
                 fast_commands.navigate(command)
                 LOG.info("LOCAL_COMMAND_OK %s",command)
-                play_hdmi(acknowledgement_tone(), sink)
+                play_hdmi(acknowledgement_tone("success"), sink)
                 continue
+            from gateway_client import check_wav
+            LOG.info("QUESTION_CAPTURED %.2fs", check_wav(raw))
             question = client.transcribe(raw)
             del raw
             LOG.info("QUESTION_TRANSCRIBED")
@@ -75,7 +77,7 @@ def run(device, sink, seconds):
             # Do not log questions, responses, tokens or exception bodies.
             LOG.warning("VOICE_CYCLE_FAILED %s", type(e).__name__)
             try:
-                play_hdmi(acknowledgement_tone(), sink)
+                play_hdmi(acknowledgement_tone("error"), sink)
             except Exception:
                 pass
         finally:
