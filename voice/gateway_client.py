@@ -120,14 +120,24 @@ def play_hdmi(raw,device="alsa_output.platform-sound_hdmi.stereo-fallback"):
         subprocess.run(cmd,input=f.readframes(f.getnframes()),check=True,timeout=duration+10)
 
 def acknowledgement_tone():
-    """Short unpitched-use cue synthesized in memory, not music."""
-    import math,struct
-    rate=16000
-    n=int(rate*.15)
-    out=io.BytesIO()
-    frames=b"".join(struct.pack("<h",int(4500*math.sin(2*math.pi*740*i/rate)*min(1,i/160,(n-i)/160))) for i in range(n))
-    with wave.open(out,"wb") as w:
-        w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate);w.writeframes(frames)
+    """Distinct two-pulse acoustic cue with HDMI wake-up lead-in."""
+    import math, struct
+    rate = 16000
+    frames = bytearray(b"\x00\x00" * int(rate * 0.25))
+    for frequency in (740, 920):
+        n = int(rate * 0.18)
+        ramp = int(rate * 0.018)
+        for i in range(n):
+            envelope = min(1, i / ramp, (n - 1 - i) / ramp)
+            value = int(11000 * math.sin(2 * math.pi * frequency * i / rate) * envelope)
+            frames.extend(struct.pack("<h", value))
+        frames.extend(b"\x00\x00" * int(rate * 0.06))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(frames)
     return out.getvalue()
 
 
