@@ -1,0 +1,22 @@
+[Unit]
+Description=TeleRepka local Vosk wake word and IIT voice assistant
+Wants=telerepka-iit-tunnel.service
+After=telerepka-iit-tunnel.service pulseaudio.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/git/TeleRepka-voice-dev/voice
+Environment=PYTHONUNBUFFERED=1
+Environment=TELEREPKA_MIC_DEVICE=alsa_input.usb-0c76_USB_Audio_Device-00.mono-fallback
+ExecStart=%h/.local/share/telerepka-voice-lab/.venv/bin/python -u %h/git/TeleRepka-voice-dev/voice/listener.py --device ${TELEREPKA_MIC_DEVICE}
+Restart=on-failure
+RestartSec=10
+Nice=5
+NoNewPrivileges=true
+UMask=0077
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
