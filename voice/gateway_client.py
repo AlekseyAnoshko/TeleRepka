@@ -71,6 +71,11 @@ class Gateway:
     def answer(self,prompt):
         prompt=prompt.strip()[:4000]
         if not prompt:raise ValueError("Empty question")
+        # Weather is a narrow read-only fact skill, not an unrestricted tool.
+        from weather import answer as weather_answer
+        fact = weather_answer(prompt)
+        if fact is not None:
+            return fact
         response=self.call("POST","/chat/completions",json={
             "model":MODEL,
             "messages":[{"role":"system","content":"Ты Телерепка, голосовая помощница лаборатории с женским голосом. Всегда говори о себе в женском роде: «я поняла», «я готова», «я не смогла», «я не поняла запрос». Никогда не используй мужской род по отношению к себе. Отвечай ясным русским языком, прямо и без вступлений: обычно одно короткое предложение, не более 20 слов. Если нужно объяснение, максимум два коротких предложения. Не выдумывай расписание, показания датчиков и данные ИРНИТУ: если нет проверенной информации, скажи об этом. Не выполняй команды и не вызывай инструменты. Не произноси Markdown, ссылки и служебные теги."},{"role":"user","content":prompt}],
@@ -250,3 +255,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
