@@ -148,10 +148,15 @@ def acknowledgement_tone(kind="ready"):
 
 
 def command_key(text):
-    text=re.sub(r"[^а-яё\s]", " ", text.lower()).replace("ё","е")
+    # Retain unknown words (including Latin ones) so they cannot silently
+    # disappear and accidentally turn an unrelated sentence into a command.
+    text=re.sub(r"[^а-яёa-z0-9\s]", " ", text.lower()).replace("ё","е")
     text=" ".join(text.split())
     for wake in ("телерепка ","теле репка "):
         if text.startswith(wake):text=text[len(wake):];break
+    text=re.sub(r"\byandex\s+music\b", "яндекс музыку", text)
+    text=re.sub(r"\byou\s*tube\b", "ютуб", text)
+    text=re.sub(r"^пожалуйста\s+|\s+пожалуйста$", "", text)
     return text
 
 def local_action(text,enabled=False):
