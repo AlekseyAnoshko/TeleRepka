@@ -28,12 +28,18 @@ class WeatherTest(unittest.TestCase):
         self.assertIsNone(weather.intent("Температура в кабинете"))
     def test_format_current(self):
         r=weather._format(self.data,"now",self.now)
-        self.assertIn("минус 19", r)
-        self.assertIn("минус 23", r)
-        self.assertIn("пасмурно",r)
+        self.assertIn("минус девятнадцать градусов", r)
+        self.assertIn("минус двадцать три градуса", r)
+        self.assertIn("пасмурно",r.lower())
     def test_format_tomorrow(self):
         r=weather._format(self.data,"tomorrow",self.now)
-        self.assertIn("от минус 26 до минус 17 градусов, снег",r)
+        self.assertIn("минимум минус двадцать шесть градусов, максимум минус семнадцать градусов. Снег",r)
+    def test_spoken_integer_and_units(self):
+        for value, expected in [(0,"ноль градусов"),(1,"плюс один градус"),(-2.2,"минус два градуса"),
+                                (21,"плюс двадцать один градус"),(-11,"минус одиннадцать градусов"),
+                                (-100,"минус сто градусов")]:
+            self.assertEqual(weather._temp(value),expected)
+            self.assertFalse(any(c.isdigit() for c in weather._temp(value)))
     def test_stale(self):
         self.data["current"]["time"]="2026-12-28T11:45"
         with self.assertRaises(ValueError): weather._format(self.data,"now",self.now)
