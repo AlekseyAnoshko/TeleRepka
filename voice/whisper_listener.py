@@ -14,6 +14,7 @@ import re
 import selectors
 import subprocess
 import time
+import threading
 import wave
 
 from gateway_client import Gateway, acknowledgement_tone, command_key, play_hdmi, private_value
@@ -25,11 +26,15 @@ from speech_endpoint import WebRtcDetector, FRAME_BYTES, RATE
 
 LOG = logging.getLogger("telerepka-whisper")
 WAKE = re.compile(r"\s*теле\s*репка[\s,.!?;:—-]*", re.I)
+STOP = re.compile(r"\s*теле\s*репка[\s,.:;!?—-]+стоп[\s,.!?;:—-]*", re.I)
 MAX_FRAMES = 350
 
 def is_wake(text):
     """Only the isolated wake name enables the question stage."""
     return isinstance(text,str) and WAKE.fullmatch(text) is not None
+
+def is_stop(text):
+    return isinstance(text,str) and STOP.fullmatch(text) is not None
 
 def eligible_wake(frames, voiced, capped):
     # Reject long speech and very brief noises before contacting Whisper.
@@ -68,7 +73,7 @@ class Segment:
             return self.frames, self.speech, True
         return None
 
-def capture(device, seconds, threshold=480):
+def capture(device, seconds, threshold=480, cancel=lambda: False):
     detector = WebRtcDetector(2)
     segment = Segment(threshold)
     pending = bytearray()
@@ -81,7 +86,7 @@ def capture(device, seconds, threshold=480):
              "--channels=1", "--latency-msec=100"], stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL)
         sel.register(p.stdout, selectors.EVENT_READ)
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not cancel():
             if not sel.select(min(.20, max(0, deadline-time.monotonic()))):
                 continue
             chunk = os.read(p.stdout.fileno(), 3200)
@@ -123,6 +128,54 @@ def decode(client, frames, capped, *, wake=False):
     except ValueError:
         return None
 
+def play_interruptible(raw, sink, device, client, threshold):
+    """During speech only recognize an exact separate stop phrase; no new question."""
+    from gateway_client import check_wav
+    duration = check_wav(raw)
+    with wave.open(io.BytesIO(raw), "rb") as w:
+        cmd=["pacat","--playback","--raw","--format=s16le","--device="+sink,
+             "--rate="+str(w.getframerate()),"--channels="+str(w.getnchannels())]
+        pcm=w.readframes(w.getnframes())
+    p=subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def feed():
+        try:
+            p.stdin.write(pcm)
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            try: p.stdin.close()
+            except OSError: pass
+    writer=threading.Thread(target=feed,daemon=True)
+    writer.start()
+    deadline=time.monotonic()+duration+10
+    stopped=False
+    try:
+        # Capture is bounded and closes as soon as the output process exits.
+        while p.poll() is None and time.monotonic()<deadline:
+            frames, voiced, capped=capture(device,3,threshold,cancel=lambda:p.poll() is not None)
+            if eligible_wake(frames,voiced,capped) and p.poll() is None:
+                try:
+                    text=decode(client,frames,capped,wake=True)
+                    if is_stop(text):
+                        stopped=True
+                        p.terminate()
+                        LOG.info("SPEECH_STOPPED")
+                        break
+                except (ValueError,RuntimeError,requests.RequestException):
+                    pass
+            del frames
+        if p.poll() is None and not stopped and time.monotonic()>=deadline:
+            raise TimeoutError("HDMI playback deadline")
+    finally:
+        if p.poll() is None:
+            p.terminate()
+        try:p.wait(2)
+        except subprocess.TimeoutExpired:p.kill();p.wait()
+        writer.join(1)
+    if p.returncode and not stopped:
+        raise RuntimeError("HDMI playback failed")
+    return stopped
+
 def run(device, sink, wake_window, question_window, wake_threshold, question_threshold):
     client = Gateway()
     LOG.info("LISTENING_WHISPER_WAKE")
@@ -134,6 +187,14 @@ def run(device, sink, wake_window, question_window, wake_threshold, question_thr
                 continue
             text = decode(client, frames, capped, wake=True)
             del frames
+            if is_stop(text):
+                try:
+                    media_controls.execute("pause")
+                    LOG.info("MEDIA_COMMAND_OK pause")
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, requests.RequestException):
+                    LOG.info("STOP_IDLE")
+                del text
+                continue
             activated = is_wake(text)
             del text
             if not activated:
@@ -165,9 +226,9 @@ def run(device, sink, wake_window, question_window, wake_threshold, question_thr
             else:
                 answer = answer_question(client, question)
                 speech = client.speech(answer, private_value("voice-id"))
-                play_hdmi(speech, sink)
+                interrupted=play_interruptible(speech,sink,device,client,wake_threshold)
                 del answer, speech
-                LOG.info("VOICE_CYCLE_OK")
+                if not interrupted: LOG.info("VOICE_CYCLE_OK")
             del question
             time.sleep(.8)
         except Exception as e:
