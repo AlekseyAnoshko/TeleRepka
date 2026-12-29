@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"voice"))
-from gateway_client import command_key
+from gateway_client import command_key, Gateway
+from whisper_listener import decode, make_wav
+from unittest.mock import Mock
 from fast_commands import COMMANDS
 import media_controls as m
 
@@ -37,6 +39,22 @@ class TestCommands(unittest.TestCase):
         with patch.object(m,"music_is_current",return_value=True),patch.object(m,"run",return_value=rows) as run:
             with self.assertRaises(RuntimeError):m.execute("down")
             self.assertEqual(run.call_count,1)
+    def test_wake_phase_is_separate(self):
+        client=Mock()
+        client.transcribe.return_value="Телерепка"
+        frames=[bytes(640)]*50
+        self.assertEqual(decode(client,frames,False,wake=True),"Телерепка")
+        self.assertTrue(client.transcribe.call_args.kwargs["wake"])
+        decode(client,frames,False)
+        self.assertFalse(client.transcribe.call_args.kwargs["wake"])
+        gateway=Gateway(token="dummy-test-token")
+        gateway.call=Mock()
+        gateway.call.return_value.json.return_value={"text":"Телерепка"}
+        wav=make_wav(frames)
+        gateway.transcribe(wav,wake=True)
+        self.assertEqual(gateway.call.call_args.kwargs["data"]["phase"],"wake")
+        gateway.transcribe(wav)
+        self.assertNotIn("phase",gateway.call.call_args.kwargs["data"])
     def test_invalid_operation(self):
         with patch.object(m,"run") as run:
             with self.assertRaises(ValueError):m.execute("shell")
