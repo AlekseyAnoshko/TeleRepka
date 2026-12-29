@@ -19,6 +19,8 @@ import wave
 from gateway_client import Gateway, acknowledgement_tone, command_key, play_hdmi, private_value
 from listener import answer_question
 import fast_commands
+import media_controls
+import requests
 from speech_endpoint import WebRtcDetector, FRAME_BYTES, RATE
 
 LOG = logging.getLogger("telerepka-whisper")
@@ -151,6 +153,15 @@ def run(device, sink, wake_window, question_window, wake_threshold, question_thr
                 fast_commands.navigate(fast_commands.COMMANDS[key])
                 play_hdmi(acknowledgement_tone("success"), sink)
                 LOG.info("LOCAL_COMMAND_OK %s", fast_commands.COMMANDS[key])
+            elif key in media_controls.COMMANDS:
+                action = media_controls.COMMANDS[key]
+                try:
+                    media_controls.execute(action)
+                    play_hdmi(acknowledgement_tone("success"), sink)
+                    LOG.info("MEDIA_COMMAND_OK %s", action)
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, requests.RequestException):
+                    play_hdmi(acknowledgement_tone("error"), sink)
+                    LOG.info("MEDIA_COMMAND_UNAVAILABLE %s", action)
             else:
                 answer = answer_question(client, question)
                 speech = client.speech(answer, private_value("voice-id"))
