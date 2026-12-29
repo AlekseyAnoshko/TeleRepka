@@ -75,7 +75,22 @@ def _temp(value):
     if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value) or not -100 <= value <= 70:
         raise ValueError("Invalid temperature")
     n = round(value)
-    return ("минус " + str(-n)) if n < 0 else ("плюс " + str(n)) if n > 0 else "ноль"
+    a = abs(n)
+    small = ("ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
+             "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать",
+             "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать")
+    tens = ("", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят",
+            "семьдесят", "восемьдесят", "девяносто")
+    if a < 20:
+        words = small[a]
+    elif a == 100:
+        words = "сто"
+    else:
+        words = tens[a // 10] + (" " + small[a % 10] if a % 10 else "")
+    unit = "градусов" if 11 <= a % 100 <= 14 else (
+        "градус" if a % 10 == 1 else "градуса" if a % 10 in (2,3,4) else "градусов")
+    sign = "минус " if n < 0 else "плюс " if n > 0 else ""
+    return sign + words + " " + unit
 
 def _condition(code):
     if isinstance(code, bool) or not isinstance(code, (int, float)) or not math.isfinite(code) or int(code) != code:
@@ -102,8 +117,8 @@ def _format(data, period, now):
             ts = ts.replace(tzinfo=UTC_LOCAL)
         if not timedelta(minutes=-15) <= now - ts <= timedelta(minutes=90):
             raise ValueError("Current values are stale")
-        return (f"По данным Open-Meteo, в Иркутске сейчас {_temp(c['temperature_2m'])} градусов, "
-                f"ощущается как {_temp(c['apparent_temperature'])}, {_condition(c['weather_code'])}.")
+        return (f"В Иркутске сейчас {_temp(c['temperature_2m'])}. "
+                f"Ощущается как {_temp(c['apparent_temperature'])}. {_condition(c['weather_code']).capitalize()}.")
     day = now.date() + timedelta(days=period == "tomorrow")
     data = data["daily"]
     i = data["time"].index(day.isoformat())
@@ -111,8 +126,8 @@ def _format(data, period, now):
     if low > high:
         raise ValueError("Invalid temperature interval")
     label = "завтра" if period == "tomorrow" else "сегодня"
-    return (f"По прогнозу Open-Meteo, в Иркутске {label} от {_temp(low)} до {_temp(high)} градусов, "
-            f"{_condition(data['weather_code'][i])}.")
+    return (f"В Иркутске {label} минимум {_temp(low)}, максимум {_temp(high)}. "
+            f"{_condition(data['weather_code'][i]).capitalize()}.")
 
 def answer(text):
     period = intent(text)
