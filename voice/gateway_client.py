@@ -58,11 +58,13 @@ class Gateway:
     def voices(self):
         return self.call("GET","/audio/voices").json()
 
-    def transcribe(self,wav):
+    def transcribe(self,wav,*,wake=False):
         check_wav(wav)
+        fields={"model":os.environ.get("TELEREPKA_ASR_MODEL","whisper-small"),"language":"ru"}
+        if wake:
+            fields["phase"]="wake"
         response=self.call("POST","/audio/transcriptions",
-            files={"file":("question.wav",wav,"audio/wav")},
-            data={"model":os.environ.get("TELEREPKA_ASR_MODEL","whisper-small"),"language":"ru"})
+            files={"file":("question.wav",wav,"audio/wav")},data=fields)
         text=response.json().get("text","")
         if not isinstance(text,str) or not text.strip():
             raise ValueError("Речь не распознана.")
