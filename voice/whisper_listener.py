@@ -115,11 +115,11 @@ def make_wav(frames):
         w.writeframes(b"".join(frames))
     return b.getvalue()
 
-def decode(client, frames, capped):
+def decode(client, frames, capped, *, wake=False):
     if not frames or capped:
         return None
     try:
-        return client.transcribe(make_wav(frames))
+        return client.transcribe(make_wav(frames), wake=wake)
     except ValueError:
         return None
 
@@ -132,7 +132,7 @@ def run(device, sink, wake_window, question_window, wake_threshold, question_thr
             if not eligible_wake(frames, voiced, capped):
                 del frames
                 continue
-            text = decode(client, frames, capped)
+            text = decode(client, frames, capped, wake=True)
             del frames
             activated = is_wake(text)
             del text
